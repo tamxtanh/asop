@@ -9,7 +9,12 @@ import {
 } from './clients';
 import { getRuntimeConfig } from './runtimeConfig';
 import { callDifyChat } from './services/dify';
-import { sendPancakeImageBySku, sendPancakeText } from './services/pancake';
+import {
+  appendGeminiHistory,
+  callGeminiChat,
+  summarizeGeminiLead,
+} from './services/gemini';
+import { sendImageBySku, sendTextMessage } from './services/messenger';
 import { notifySalesPhoneLead } from './services/telegram';
 import {
   extractAiHandoverPhone,
@@ -92,9 +97,11 @@ export function startDebounceWorker() {
 
         await redis.del(bufKey, firstTsKey);
 
-        // Nếu trước đó đã trò chuyện qua Dify, nhờ Dify tóm tắt nhanh 2 dòng cho Sale
+        // Tóm tắt nhanh 1-2 câu nhu cầu khách cho Sale
         let summary = '';
-        if (conv?.dify_conversation_id) {
+        if (config.geminiApiKey) {
+          summary = await summarizeGeminiLead(pageId, psid, combinedText);
+        } else if (config.difyApiKey && conv?.dify_conversation_id) {
           try {
             const sumRes = await callDifyChat({
               pageId,
@@ -109,7 +116,7 @@ export function startDebounceWorker() {
           }
         }
 
-        await sendPancakeText(
+        await sendTextMessage(
           pageId,
           psid,
           `Em đã nhận được SĐT ${phone}. Bên mình đợi giúp em chút nhé, bạn kỹ thuật sẽ liên hệ lại ngay ạ.`
@@ -128,32 +135,54 @@ export function startDebounceWorker() {
         return;
       }
 
-      // 5. Gọi Dify Chatflow (truyền đúng conversation_id để nhớ 100% ngữ cảnh + ảnh Vision)
-      const difyRes = await callDifyChat({
-        pageId,
-        psid,
-        query: combinedText,
-        conversationId: conv?.dify_conversation_id,
-        imageUrls: images,
-        customerName: customerName || conv?.customer_name,
-        gender,
-      });
+      // 5. Gọi AI (ưu tiên gọi thẳng Google Gemini API; fallback Dify nếu vẫn dùng Dify)
+      let aiAnswer = '';
+      let difyConversationId: string | null = conv?.dify_conversation_id || null;
+      let geminiUserTurnText = '';
+      const useGeminiDirect = Boolean(config.geminiApiKey);
 
-      // Lưu/cập nhật conversation_id của Dify ngay lập tức
+      if (useGeminiDirect) {
+        const geminiRes = await callGeminiChat({
+          pageId,
+          psid,
+          query: combinedText,
+          imageUrls: images,
+          customerName: customerName || conv?.customer_name,
+          gender,
+        });
+        aiAnswer = geminiRes.answer;
+        geminiUserTurnText = geminiRes.userTurnText;
+      } else if (config.difyApiKey) {
+        const difyRes = await callDifyChat({
+          pageId,
+          psid,
+          query: combinedText,
+          conversationId: conv?.dify_conversation_id,
+          imageUrls: images,
+          customerName: customerName || conv?.customer_name,
+          gender,
+        });
+        aiAnswer = difyRes.answer;
+        difyConversationId = difyRes.conversation_id;
+      } else {
+        throw new Error('Missing GEMINI_API_KEY (and DIFY_API_KEY is not set)');
+      }
+
+      // Lưu/cập nhật thông tin hội thoại vào Supabase
       await supabase.from('conversations').upsert({
         page_id: pageId,
         psid,
         customer_name: customerName || conv?.customer_name,
-        dify_conversation_id: difyRes.conversation_id,
+        dify_conversation_id: difyConversationId,
         ai_enabled: true,
         updated_at: new Date().toISOString(),
       });
 
-      // 6. INTERRUPT GUARD: Kiểm tra xem trong lúc Dify đang chạy (~6s),
+      // 6. INTERRUPT GUARD: Kiểm tra xem trong lúc AI đang tạo câu trả lời,
       //    khách có nhắn bồi thêm câu mới hoặc Sale có vừa nhắn tay không
       const latestVer = await redis.get(verKey);
       if (latestVer !== currentVer) {
-        // Khách vừa nhắn bồi -> KHÔNG xóa buffer, KHÔNG gửi câu trả lời cũ;
+        // Khách vừa nhắn bồi -> KHÔNG xóa buffer, KHÔNG lưu lịch sử nháp, KHÔNG gửi câu cũ;
         // Job mới của tin nhắn mới sẽ tự động gom cả cũ lẫn mới để trả lời 1 lần!
         return;
       }
@@ -176,8 +205,13 @@ export function startDebounceWorker() {
       if (remaining === 0) await redis.del(firstTsKey);
 
       // 7. Kiểm tra SĐT Lớp 2 (khách viết bằng chữ hoặc gửi ảnh QR -> AI gắn thẻ ẩn)
-      const { phone: aiPhone, cleanText } = extractAiHandoverPhone(difyRes.answer);
+      const { phone: aiPhone, cleanText } = extractAiHandoverPhone(aiAnswer);
       const bubbles = parseBubbles(cleanText);
+
+      // Lưu trí nhớ hội thoại vào Redis sau khi chắc chắn không bị ngắt ngang
+      if (useGeminiDirect) {
+        await appendGeminiHistory(pageId, psid, geminiUserTurnText, cleanText);
+      }
 
       // 8. Gửi lần lượt từng bong bóng chữ / hình ảnh với độ trễ tự nhiên
       for (let i = 0; i < bubbles.length; i++) {
@@ -195,9 +229,9 @@ export function startDebounceWorker() {
 
         const item = bubbles[i];
         if (item.type === 'text') {
-          await sendPancakeText(pageId, psid, item.content);
+          await sendTextMessage(pageId, psid, item.content);
         } else {
-          await sendPancakeImageBySku(pageId, psid, item.sku);
+          await sendImageBySku(pageId, psid, item.sku);
         }
       }
 
@@ -214,6 +248,9 @@ export function startDebounceWorker() {
           .eq('page_id', pageId)
           .eq('psid', psid);
 
+        const summary = useGeminiDirect
+          ? await summarizeGeminiLead(pageId, psid, combinedText)
+          : '';
         const isReorder = conv?.handover_reason === 'sale_re-enabled' || Boolean(conv?.phone_number);
         await notifySalesPhoneLead({
           pageId,
@@ -221,6 +258,7 @@ export function startDebounceWorker() {
           customerName: customerName || conv?.customer_name,
           phone: aiPhone,
           latestText: combinedText,
+          summary,
           isReorder,
         });
       }

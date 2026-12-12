@@ -1,8 +1,16 @@
 import Fastify from 'fastify';
 import { config } from './config';
 import { debounceQueue, redis, supabase } from './clients';
-import { getRuntimeConfig, setRuntimeConfig } from './runtimeConfig';
+import {
+  DEFAULT_SYSTEM_PROMPT,
+  getRuntimeConfig,
+  getSystemPrompt,
+  setRuntimeConfig,
+  setSystemPrompt,
+} from './runtimeConfig';
 import { renderAdminDashboard } from './adminHtml';
+import { clearGeminiHistory } from './services/gemini';
+import { getActiveTransport } from './services/messenger';
 import { isAiSentMessage } from './services/pancake';
 import { startTelegramPolling } from './services/telegram';
 import { BufferedMessage, startDebounceWorker } from './worker';
@@ -106,11 +114,43 @@ function parsePancakeWebhook(body: any) {
   return { pageId, psid, messageId, rawText, imageUrls, customerName, gender, isOutgoingFromPage };
 }
 
-app.get('/health', async () => ({ ok: true, status: 'healthy', timestamp: new Date().toISOString() }));
+app.get('/health', async () => ({
+  ok: true,
+  status: 'healthy',
+  aiEngine: config.geminiApiKey
+    ? `gemini-direct (${config.geminiModel})`
+    : config.difyApiKey
+    ? 'dify'
+    : 'missing_ai_key',
+  transport: await getActiveTransport(),
+  timestamp: new Date().toISOString(),
+}));
+
+// Trang Chính sách bảo mật phục vụ Meta App Review
+app.get('/privacy', async (req, reply) => {
+  reply.type('text/html; charset=utf-8').send(`<!DOCTYPE html>
+<html lang="vi">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Chính sách bảo mật - ASOP</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;line-height:1.7;color:#1e293b;">
+  <h1>Chính Sách Bảo Mật (Privacy Policy)</h1>
+  <p><strong>Cập nhật:</strong> 2026</p>
+  <p>Hệ thống chăm sóc khách hàng ASOP thu thập và xử lý nội dung tin nhắn, tên hiển thị và số điện thoại mà khách hàng tự nguyện cung cấp qua Facebook Messenger nhằm mục đích duy nhất là tư vấn sản phẩm thiết bị tưới nông nghiệp, báo giá và giao hàng theo yêu cầu của khách hàng.</p>
+  <h2>1. Dữ liệu thu thập</h2>
+  <ul>
+    <li>Tên hiển thị và mã định danh trang (PSID) do Meta/Facebook cung cấp khi khách hàng nhắn tin cho Fanpage.</li>
+    <li>Nội dung trao đổi, hình ảnh sản phẩm/vườn cây và số điện thoại, địa chỉ giao hàng do khách hàng chủ động gửi.</li>
+  </ul>
+  <h2>2. Mục đích sử dụng & Bảo mật</h2>
+  <p>Dữ liệu chỉ được sử dụng cho hoạt động tư vấn kỹ thuật, xác nhận và vận chuyển đơn hàng nội bộ của công ty. Chúng tôi không bán, trao đổi hoặc chia sẻ thông tin khách hàng cho bên thứ ba ngoài đơn vị vận chuyển thực hiện giao hàng.</p>
+  <h2>3. Yêu cầu xóa dữ liệu</h2>
+  <p>Khách hàng có thể yêu cầu xóa toàn bộ lịch sử trò chuyện và thông tin liên hệ bất kỳ lúc nào bằng cách nhắn trực tiếp vào Fanpage hoặc gửi yêu cầu về bộ phận CSKH của công ty.</p>
+</body>
+</html>`);
+});
 
 // Giao diện Bảng Điều Khiển Cấu Hình Admin
 app.get('/admin', async (req, reply) => {
-  reply.type('text/html').send(renderAdminDashboard());
+  reply.type('text/html; charset=utf-8').send(renderAdminDashboard());
 });
 
 app.get('/api/config', async () => {
@@ -123,6 +163,21 @@ app.post('/api/config', async (req) => {
   return { ok: true, config: updated };
 });
 
+app.get('/api/prompt', async () => {
+  return {
+    prompt: await getSystemPrompt(),
+    defaultPrompt: DEFAULT_SYSTEM_PROMPT,
+  };
+});
+
+app.post('/api/prompt', async (req) => {
+  const body = req.body as { prompt?: string; reset?: boolean };
+  const updated = body?.reset
+    ? await setSystemPrompt('')
+    : await setSystemPrompt(String(body?.prompt || ''));
+  return { ok: true, prompt: updated };
+});
+
 app.get('/api/conversations', async () => {
   const { data } = await supabase
     .from('conversations')
@@ -130,6 +185,13 @@ app.get('/api/conversations', async () => {
     .order('updated_at', { ascending: false })
     .limit(20);
   return data || [];
+});
+
+app.post('/api/conversations/clear-memory', async (req, reply) => {
+  const { pageId, psid } = req.body as { pageId: string; psid: string };
+  if (!pageId || !psid) return reply.code(400).send({ error: 'missing_params' });
+  await clearGeminiHistory(pageId, psid);
+  return { ok: true, pageId, psid };
 });
 
 app.post('/api/conversations/toggle-ai', async (req, reply) => {

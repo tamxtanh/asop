@@ -45,7 +45,7 @@ export async function getPageAccessToken(pageId: string): Promise<string> {
 }
 
 // Đánh dấu tin nhắn AI vừa gửi để Webhook phân biệt với tin Sale gõ tay trên Facebook
-async function markAiSent(pageId: string, psid: string, msgId?: string, text?: string) {
+export async function markAiSent(pageId: string, psid: string, msgId?: string, text?: string) {
   if (msgId) {
     await redis.set(`ai_sent_id:${pageId}:${msgId}`, '1', 'EX', 180);
   }

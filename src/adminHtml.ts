@@ -179,9 +179,16 @@ export function renderAdminDashboard(): string {
 
           <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-800/50">
             <span class="text-xs font-medium text-slate-300 flex items-center gap-2">
-              <i class="fa-solid fa-brain text-amber-400"></i> Dify Chatflow AI
+              <i class="fa-solid fa-brain text-amber-400"></i> Lõi AI
             </span>
-            <span class="text-xs font-mono text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800">Sẵn sàng</span>
+            <span id="aiEngineBadge" class="text-xs font-mono text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800">Đang kiểm tra...</span>
+          </div>
+
+          <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-800/50">
+            <span class="text-xs font-medium text-slate-300 flex items-center gap-2">
+              <i class="fa-solid fa-paper-plane text-cyan-400"></i> Kênh gửi tin
+            </span>
+            <span id="transportBadge" class="text-xs font-mono text-emerald-400 bg-emerald-950 px-2 py-0.5 rounded border border-emerald-800">Đang kiểm tra...</span>
           </div>
 
           <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-800/50">
@@ -210,6 +217,32 @@ export function renderAdminDashboard(): string {
           <i class="fa-solid fa-toggle-on"></i> Mở lại AI cho nick Tâm Trần
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- System Prompt Editor -->
+  <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl mb-10">
+    <div class="flex flex-col md:flex-row md:items-center justify-between mb-4 pb-3 border-b border-slate-800 gap-2">
+      <div>
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i> Kịch Bản & Quy Tắc AI (System Prompt)
+        </h2>
+        <p class="text-xs text-slate-400 mt-0.5">Chỉnh sửa trực tiếp tại đây cho Gemini API — có hiệu lực ngay lập tức, không cần vào Dify</p>
+      </div>
+      <button onclick="resetPromptDefault()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs border border-slate-700 transition">
+        <i class="fa-solid fa-rotate-left"></i> Khôi phục mặc định
+      </button>
+    </div>
+
+    <textarea id="systemPromptInput" rows="12" class="w-full p-4 rounded-xl bg-slate-950 border border-slate-700 text-slate-200 text-xs font-mono leading-relaxed focus:outline-none focus:border-cyan-500" placeholder="Đang tải System Prompt..."></textarea>
+
+    <div class="flex items-center justify-between pt-4">
+      <span id="promptSaveStatus" class="text-xs text-emerald-400 font-medium hidden flex items-center gap-1.5">
+        <i class="fa-solid fa-circle-check"></i> Đã lưu kịch bản AI mới!
+      </span>
+      <button onclick="savePrompt()" class="ml-auto px-5 py-2 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-bold rounded-xl text-xs shadow-lg shadow-amber-500/20 transition flex items-center gap-2">
+        <i class="fa-solid fa-floppy-disk"></i> Lưu Kịch Bản AI
+      </button>
     </div>
   </div>
 
@@ -341,6 +374,8 @@ export function renderAdminDashboard(): string {
             ? \`<button onclick="toggleAi('\${c.page_id}', '\${c.psid}', false)" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/50 text-rose-400 rounded border border-rose-800/50 transition text-[11px]">Tắt AI</button>\`
             : \`<button onclick="toggleAi('\${c.page_id}', '\${c.psid}', true)" class="px-2.5 py-1 bg-slate-800 hover:bg-emerald-900/50 text-emerald-400 rounded border border-emerald-800/50 transition text-[11px]">Bật lại AI</button>\`;
 
+          const clearMemBtn = \`<button onclick="clearMemory('\${c.page_id}', '\${c.psid}')" class="ml-1.5 px-2.5 py-1 bg-slate-800 hover:bg-amber-900/40 text-amber-300 rounded border border-amber-800/50 transition text-[11px]">Xóa nhớ</button>\`;
+
           const dateStr = c.updated_at ? new Date(c.updated_at).toLocaleTimeString('vi-VN') : '-';
 
           return \`<tr class="hover:bg-slate-800/30 transition">
@@ -350,7 +385,7 @@ export function renderAdminDashboard(): string {
             <td class="p-3">\${statusBadge}</td>
             <td class="p-3 text-slate-400 text-[11px]">\${c.handover_reason || '-'}</td>
             <td class="p-3 text-slate-400">\${dateStr}</td>
-            <td class="p-3 text-right">\${actionBtn}</td>
+            <td class="p-3 text-right whitespace-nowrap">\${actionBtn}\${clearMemBtn}</td>
           </tr>\`;
         }).join('');
       } catch (err) {
@@ -371,13 +406,79 @@ export function renderAdminDashboard(): string {
       }
     }
 
+    async function loadHealth() {
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        document.getElementById('aiEngineBadge').innerText = data.aiEngine || '-';
+        document.getElementById('transportBadge').innerText = (data.transport || '-').toUpperCase();
+      } catch {}
+    }
+
+    async function loadPrompt() {
+      try {
+        const res = await fetch('/api/prompt');
+        const data = await res.json();
+        document.getElementById('systemPromptInput').value = data.prompt || '';
+      } catch (err) {
+        console.error('Load prompt error:', err);
+      }
+    }
+
+    async function savePrompt() {
+      const prompt = document.getElementById('systemPromptInput').value;
+      try {
+        const res = await fetch('/api/prompt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prompt })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          const st = document.getElementById('promptSaveStatus');
+          st.classList.remove('hidden');
+          setTimeout(() => st.classList.add('hidden'), 3000);
+        }
+      } catch (err) {
+        alert('Lưu kịch bản thất bại: ' + err.message);
+      }
+    }
+
+    async function resetPromptDefault() {
+      if (!confirm('Khôi phục kịch bản AI về bản chuẩn mặc định?')) return;
+      const res = await fetch('/api/prompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reset: true })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        document.getElementById('systemPromptInput').value = data.prompt || '';
+      }
+    }
+
+    async function clearMemory(pageId, psid) {
+      try {
+        await fetch('/api/conversations/clear-memory', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pageId, psid })
+        });
+        alert('Đã xóa lịch sử trí nhớ AI của khách này!');
+      } catch (err) {
+        alert('Lỗi xóa trí nhớ: ' + err.message);
+      }
+    }
+
     async function resetTestingUser() {
       await toggleAi('110283804756679', '28277783578561278', true);
       alert('Đã mở lại AI cho nick Tâm Trần!');
     }
 
     function loadAll() {
+      loadHealth();
       loadConfig();
+      loadPrompt();
       loadConversations();
     }
 
