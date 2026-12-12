@@ -13,7 +13,7 @@ export const config = {
   supabaseKey: mustGet('SUPABASE_SERVICE_ROLE_KEY'),
   // AI Engine: ưu tiên gọi thẳng Google Gemini API (0đ Dify Cloud); hỗ trợ fallback Dify nếu còn key
   geminiApiKey: process.env.GEMINI_API_KEY || '',
-  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   difyApiUrl: process.env.DIFY_API_URL || 'https://api.dify.ai/v1',
   difyApiKey: process.env.DIFY_API_KEY || '',
   // Kênh gửi tin: ưu tiên Botcake Public API (miễn phí 500k tin/Page); hỗ trợ nhiều Page qua BOTCAKE_PAGE_TOKENS (JSON)
