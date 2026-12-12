@@ -1,6 +1,10 @@
 import { config } from '../config';
 import { redis } from '../clients';
-import { getPageConfig, getProductBySku } from './catalog';
+import {
+  getPageConfig,
+  getProductBySku,
+  resolveImageUrlByCode,
+} from './catalog';
 import { markAiSent } from './pancake';
 
 export type BotcakeMessageBlock =
@@ -89,11 +93,11 @@ export async function sendBotcakeText(pageId: string, psid: string, message: str
 }
 
 export async function sendBotcakeImageBySku(pageId: string, psid: string, sku: string) {
-  const product = await getProductBySku(sku);
-  if (!product?.image_url) return;
+  const imageUrl = await resolveImageUrlByCode(sku);
+  if (!imageUrl) return;
 
   await redis.set(`ai_sending_media:${pageId}:${psid}`, '1', 'EX', 30);
-  await sendBotcakeContent(pageId, psid, [{ type: 'image', url: product.image_url }]);
+  await sendBotcakeContent(pageId, psid, [{ type: 'image', url: imageUrl }]);
 }
 
 export async function sendBotcakeVideoBySku(pageId: string, psid: string, sku: string) {

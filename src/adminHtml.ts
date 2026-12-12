@@ -14,17 +14,20 @@ export function renderAdminDashboard(): string {
     .tab-btn.active { background: linear-gradient(135deg, #06b6d4, #2563eb); color: #ffffff; border-color: transparent; box-shadow: 0 6px 20px rgba(6,182,212,0.25); }
   </style>
 </head>
-<body class="p-4 md:p-8 max-w-6xl mx-auto">
+<body class="p-4 md:p-8 max-w-7xl mx-auto">
+  <!-- Hidden global file input for direct uploads -->
+  <input type="file" id="globalMediaPicker" class="hidden">
+
   <!-- Header -->
   <header class="flex flex-col md:flex-row md:items-center justify-between pb-5 mb-6 border-b border-slate-800 gap-4">
     <div>
       <div class="flex items-center gap-3">
         <span class="text-3xl">🚀</span>
         <h1 class="text-2xl md:text-3xl font-bold bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-          ASOP AI Sales — Quản Trị Đa Fanpage
+          ASOP AI Sales — Quản Trị Đa Fanpage & Kho Sản Phẩm
         </h1>
       </div>
-      <p class="text-slate-400 text-xs md:text-sm mt-1">Kiến trúc 3 tầng: 1 Luật chung + Kho Sản Phẩm (Ảnh & Video) + Gắn sản phẩm riêng cho từng Fanpage</p>
+      <p class="text-slate-400 text-xs md:text-sm mt-1">Kiến trúc 3 tầng: Luật chung + Kho Sản Phẩm chuẩn hóa (ẩn mã với khách, hiện mã KiotViet cho Sale) + Đa Fanpage</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <span id="headerAiBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-800">
@@ -46,7 +49,7 @@ export function renderAdminDashboard(): string {
       <i class="fa-solid fa-store"></i> Quản lý Fanpage (10+ Page)
     </button>
     <button id="tab-btn-products" onclick="switchTab('products')" class="tab-btn px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition flex items-center gap-2">
-      <i class="fa-solid fa-box-open"></i> Kho Sản Phẩm (Ảnh & Video)
+      <i class="fa-solid fa-box-open"></i> Kho Sản Phẩm (Ảnh, Video & Bộ KiotViet)
     </button>
     <button id="tab-btn-prompt" onclick="switchTab('prompt')" class="tab-btn px-4 py-2.5 rounded-xl text-xs md:text-sm font-semibold bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800 transition flex items-center gap-2">
       <i class="fa-solid fa-wand-magic-sparkles"></i> Luật Giao Tiếp Chung
@@ -83,11 +86,11 @@ export function renderAdminDashboard(): string {
             <p class="text-[11px] text-slate-500 mt-1">Lấy ở Botcake: Cấu hình → Tích hợp. Nếu để trống khi sửa sẽ giữ token cũ.</p>
           </div>
           <div>
-            <label class="block text-slate-300 font-semibold mb-1.5">Sản phẩm bán riêng trên Page này</label>
+            <label class="block text-slate-300 font-semibold mb-1.5">Dòng sản phẩm bán riêng trên Page này</label>
             <div id="pageProductCheckboxes" class="space-y-1.5 max-h-48 overflow-y-auto p-2.5 rounded-lg bg-slate-950 border border-slate-800">
               <p class="text-slate-500">Đang tải kho sản phẩm...</p>
             </div>
-            <p class="text-[11px] text-slate-500 mt-1">Không tick ô nào = AI tư vấn toàn bộ kho. Tick 1 hoặc vài sản phẩm = Page chỉ tập trung bán đúng các mẫu đó.</p>
+            <p class="text-[11px] text-slate-500 mt-1">Không tick ô nào = AI tư vấn toàn bộ kho. Tick 1 hoặc vài dòng = Page chỉ bán đúng các dòng đó.</p>
           </div>
           <div>
             <label class="block text-slate-300 font-semibold mb-1">Ghi chú riêng cho Page (tùy chọn)</label>
@@ -118,72 +121,122 @@ export function renderAdminDashboard(): string {
         <div id="promptPreviewBox" class="hidden bg-slate-900/90 border border-cyan-800/60 rounded-2xl p-5 shadow-xl">
           <div class="flex items-center justify-between mb-2">
             <h3 id="promptPreviewTitle" class="text-sm font-bold text-cyan-300 flex items-center gap-2">
-              <i class="fa-solid fa-eye"></i> Xem trước Prompt thực tế gửi cho Gemini
+              <i class="fa-solid fa-eye"></i> Xem trước Prompt thực tế gửi cho Gemini (đã ẩn mã KiotViet nội bộ)
             </h3>
             <button onclick="document.getElementById('promptPreviewBox').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white">Đóng ✕</button>
           </div>
-          <pre id="promptPreviewContent" class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap max-h-80 overflow-y-auto"></pre>
+          <pre id="promptPreviewContent" class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap max-h-96 overflow-y-auto"></pre>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== TAB 2: PRODUCTS ==================== -->
+  <!-- ==================== TAB 2: PRODUCTS (8 STANDARD FIELDS) ==================== -->
   <section id="tab-products" class="hidden space-y-6">
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <!-- Product Form -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      <!-- Product Form (5 cols) -->
+      <div class="xl:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
         <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 id="productFormTitle" class="text-base font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-plus-circle text-emerald-400"></i> Thêm / Sửa Sản Phẩm
+            <i class="fa-solid fa-plus-circle text-emerald-400"></i> Thêm / Sửa Dòng Sản Phẩm
           </h2>
-          <button type="button" onclick="resetProductForm()" class="text-[11px] text-slate-400 hover:text-white">Tạo mới</button>
+          <button type="button" onclick="resetProductForm()" class="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:text-white">Nhập mới</button>
         </div>
 
         <form onsubmit="saveProduct(event)" class="space-y-3.5 text-xs">
+          <!-- 1 & 2: Mã định danh + Giá lẻ + Tên dòng -->
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label class="block text-slate-300 font-semibold mb-1">Mã SKU</label>
-              <input id="prodSkuInput" required placeholder="VD: SP1458" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono uppercase focus:outline-none focus:border-emerald-500">
+              <label class="block text-slate-300 font-semibold mb-1">1. Mã định danh Media</label>
+              <input id="prodSkuInput" required placeholder="VD: SP1511" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono uppercase focus:outline-none focus:border-emerald-500">
+              <span class="text-[10px] text-slate-500">Dùng cho thẻ ẩn gửi ảnh/video</span>
             </div>
             <div>
-              <label class="block text-slate-300 font-semibold mb-1">Giá bán (VNĐ)</label>
-              <input id="prodPriceInput" type="number" required min="0" placeholder="16000" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+              <label class="block text-slate-300 font-semibold mb-1">2. Giá lẻ cơ bản (VNĐ)</label>
+              <input id="prodPriceInput" type="number" required min="0" placeholder="11000" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+              <span class="text-[10px] text-slate-500">Giá đầu béc lẻ (chưa phụ kiện)</span>
             </div>
           </div>
+
           <div>
-            <label class="block text-slate-300 font-semibold mb-1">Tên sản phẩm</label>
-            <input id="prodNameInput" required placeholder="VD: Béc tưới Khủng Long 350L ren ngoài 21" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500">
+            <label class="block text-slate-300 font-semibold mb-1">Tên dòng sản phẩm (gọi với khách, không chứa mã)</label>
+            <input id="prodNameInput" required placeholder="VD: Béc tưới Hổ Mang ren ngoài 21mm" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500">
           </div>
-          <div>
-            <label class="block text-slate-300 font-semibold mb-1">Đặc điểm & thông số ngắn gọn</label>
-            <textarea id="prodSpecsInput" rows="3" placeholder="VD: Ren ngoài 21, bán kính 3,5-5m, lưu lượng 350l/h | Hợp sầu riêng, mít, bơ" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500"></textarea>
+
+          <!-- 3: Phân loại lưu lượng & Mã KiotViet nội bộ -->
+          <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-slate-200 font-semibold">3. Các mức lưu lượng & Mã KiotViet (cho Sale)</label>
+              <button type="button" onclick="addFlowRow()" class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 text-[11px] hover:bg-emerald-900">+ Thêm lưu lượng</button>
+            </div>
+            <p class="text-[10px] text-slate-500">AI chỉ báo mức lưu lượng cho khách; Mã KiotViet được giữ kín để gửi riêng cho Sale trên Telegram khi chốt đơn.</p>
+            <div id="flowRowsContainer" class="space-y-2"></div>
           </div>
-          <div>
-            <label class="block text-slate-300 font-semibold mb-1">Link Ảnh sản phẩm (HTTPS)</label>
-            <input id="prodImageInput" placeholder="https://.../SP1458.png" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+
+          <!-- 4: Các Bộ / Combo phụ kiện -->
+          <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-slate-200 font-semibold">4. Các Bộ / Combo nối ống trọn gói</label>
+              <button type="button" onclick="addBundleRow()" class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 text-[11px] hover:bg-cyan-900">+ Thêm bộ lắp đặt</button>
+            </div>
+            <p class="text-[10px] text-slate-500">Khách đi ống nào AI báo đúng giá trọn bộ đó (có thể gắn ảnh riêng cho từng bộ).</p>
+            <div id="bundleRowsContainer" class="space-y-2.5"></div>
           </div>
+
+          <!-- 5, 6, 7: Thông số, Đặc điểm nổi bật, Phù hợp -->
           <div>
-            <label class="block text-slate-300 font-semibold mb-1">Link Video thực tế (.mp4 dưới 25MB, HTTPS)</label>
-            <input id="prodVideoInput" placeholder="https://.../SP1458.mp4 (tùy chọn)" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
-            <p class="text-[11px] text-slate-500 mt-1">Nên lưu video lên Cloudflare R2 (miễn phí 10GB, băng thông vô hạn) và nén dưới 20MB để Messenger phát trực tiếp.</p>
+            <label class="block text-slate-300 font-semibold mb-1">5. Thông số kỹ thuật cốt lõi</label>
+            <input id="prodTechSpecsInput" placeholder="VD: Chân ren ngoài 21mm, bán kính phun 4m - 6m, áp suất 0.5 - 3.0 bar" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500">
+          </div>
+
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">6. Đặc điểm nổi bật (Ưu điểm thuyết phục khách)</label>
+            <textarea id="prodHighlightsInput" rows="2" placeholder="VD: Chỉnh góc 0 đến 360 độ, không tưới vặn tắt như van khóa, bên trong có lọc hạn chế nghẹt béc" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">7. Cây trồng & Ứng dụng phù hợp</label>
+            <input id="prodSuitableInput" placeholder="VD: Rau màu, hoa màu, cây ăn trái tán vừa và lớn" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500">
+          </div>
+
+          <!-- 8: Media Ảnh chính & Video (có nút Upload trực tiếp) -->
+          <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3">
+            <label class="block text-slate-200 font-semibold">8. Kho Ảnh & Video Sản Phẩm (Tối đa 25MB/file)</label>
+            <div>
+              <span class="block text-[11px] text-slate-400 mb-1">Ảnh chính (Poster / Ảnh tổng hợp sản phẩm)</span>
+              <div class="flex gap-2">
+                <input id="prodImageInput" placeholder="https://.../poster.jpg" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+                <button type="button" onclick="pickAndUpload('prodImageInput', 'image/*', this)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 whitespace-nowrap">
+                  <i class="fa-solid fa-upload mr-1"></i>Tải ảnh
+                </button>
+              </div>
+            </div>
+            <div>
+              <span class="block text-[11px] text-slate-400 mb-1">Video phun thực tế (.mp4 dưới 25MB)</span>
+              <div class="flex gap-2">
+                <input id="prodVideoInput" placeholder="https://.../video.mp4" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+                <button type="button" onclick="pickAndUpload('prodVideoInput', 'video/mp4,video/*', this)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 whitespace-nowrap">
+                  <i class="fa-solid fa-video mr-1"></i>Tải video
+                </button>
+              </div>
+            </div>
           </div>
 
           <button type="submit" class="w-full py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold rounded-xl shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2">
-            <i class="fa-solid fa-floppy-disk"></i> Lưu Sản Phẩm
+            <i class="fa-solid fa-floppy-disk"></i> Lưu Toàn Bộ Thông Tin Sản Phẩm
           </button>
         </form>
       </div>
 
-      <!-- Product List -->
-      <div class="lg:col-span-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
+      <!-- Product List (7 cols) -->
+      <div class="xl:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
         <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 class="text-base font-bold text-white flex items-center gap-2">
-            <i class="fa-solid fa-boxes-stacked text-emerald-400"></i> Kho Sản Phẩm Dùng Chung (Ảnh & Video)
+            <i class="fa-solid fa-boxes-stacked text-emerald-400"></i> Danh Sách Dòng Sản Phẩm Trong Kho
           </h2>
           <span id="productCountBadge" class="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-emerald-400 font-mono">0 SP</span>
         </div>
-        <div id="productsList" class="space-y-3">
+        <div id="productsList" class="space-y-3.5">
           <p class="text-xs text-slate-500">Đang tải sản phẩm...</p>
         </div>
       </div>
@@ -199,11 +252,11 @@ export function renderAdminDashboard(): string {
             <i class="fa-solid fa-wand-magic-sparkles text-amber-400"></i> Luật Giao Tiếp & Chính Sách Chung (Áp dụng cho cả 10 Fanpage)
           </h2>
           <p class="text-xs text-slate-400 mt-1">
-            KHÔNG cần ghi danh sách sản phẩm vào đây — hệ thống tự động ghép đúng các sản phẩm bạn đã tick cho từng Fanpage ở Tab 1.
+            KHÔNG cần ghi danh sách sản phẩm vào đây — hệ thống tự động ghép đúng các sản phẩm bạn đã tick cho từng Fanpage ở Tab 1 (và tự ẩn mã KiotViet với khách).
           </p>
         </div>
         <button onclick="resetPromptDefault()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 rounded-lg text-xs border border-amber-800/50 transition whitespace-nowrap">
-          <i class="fa-solid fa-rotate-left"></i> Nạp bản mẫu chân chất (bỏ dấu . ?)
+          <i class="fa-solid fa-rotate-left"></i> Nạp bản mẫu chân chất (bỏ dấu . ?, cấm đọc mã)
         </button>
       </div>
 
@@ -222,7 +275,6 @@ export function renderAdminDashboard(): string {
 
   <!-- ==================== TAB 4: RUNTIME & CONVERSATIONS ==================== -->
   <section id="tab-runtime" class="hidden space-y-8">
-    <!-- Quick Presets -->
     <div>
       <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
         <i class="fa-solid fa-bolt text-amber-400"></i> Cấu hình tốc độ nhanh (Presets)
@@ -252,7 +304,6 @@ export function renderAdminDashboard(): string {
       </div>
     </div>
 
-    <!-- Sliders + Status -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div class="lg:col-span-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <h2 class="text-base font-bold text-white mb-5 pb-3 border-b border-slate-800 flex items-center gap-2">
@@ -311,7 +362,6 @@ export function renderAdminDashboard(): string {
         </form>
       </div>
 
-      <!-- Status Card -->
       <div class="space-y-4">
         <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl">
           <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
@@ -348,7 +398,6 @@ export function renderAdminDashboard(): string {
       </div>
     </div>
 
-    <!-- Conversations Table -->
     <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 shadow-xl">
       <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
         <h2 class="text-base font-bold text-white flex items-center gap-2">
@@ -380,6 +429,7 @@ export function renderAdminDashboard(): string {
   <script>
     let allProductsCache = [];
     let allPagesCache = [];
+    let bundleRowCounter = 0;
 
     function escHtml(str) {
       return String(str || '')
@@ -399,6 +449,88 @@ export function renderAdminDashboard(): string {
 
     function updateLabel(id, val) {
       document.getElementById(id).innerText = val + ' ms';
+    }
+
+    // === DIRECT BINARY UPLOAD (ẢNH & VIDEO) ===
+    function pickAndUpload(targetInputId, acceptMime, triggerBtn) {
+      const picker = document.getElementById('globalMediaPicker');
+      picker.accept = acceptMime || '*/*';
+      picker.value = '';
+      picker.onchange = async () => {
+        const file = picker.files && picker.files[0];
+        if (!file) return;
+        if (file.size > 25 * 1024 * 1024) {
+          alert('File lớn hơn 25MB (' + (file.size / 1024 / 1024).toFixed(1) + 'MB). Vui lòng nén dưới 25MB để gửi trực tiếp qua Messenger!');
+          return;
+        }
+        const origHtml = triggerBtn ? triggerBtn.innerHTML : '';
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>Đang tải...';
+        }
+        try {
+          const res = await fetch('/api/upload?filename=' + encodeURIComponent(file.name), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'x-file-mime': file.type || 'application/octet-stream',
+            },
+            body: file,
+          });
+          const data = await res.json();
+          if (!data.ok) {
+            alert('Tải file thất bại: ' + (data.error || 'Unknown'));
+          } else {
+            const inp = document.getElementById(targetInputId);
+            if (inp) inp.value = data.url;
+          }
+        } catch (err) {
+          alert('Lỗi kết nối khi tải file: ' + err.message);
+        } finally {
+          if (triggerBtn) {
+            triggerBtn.disabled = false;
+            triggerBtn.innerHTML = origHtml;
+          }
+        }
+      };
+      picker.click();
+    }
+
+    // === DYNAMIC FLOW VARIANT ROWS ===
+    function addFlowRow(item) {
+      const v = item || { label: '', kiotviet_sku: '', price: '' };
+      const container = document.getElementById('flowRowsContainer');
+      const div = document.createElement('div');
+      div.className = 'flow-row grid grid-cols-12 gap-1.5 items-center';
+      div.innerHTML =
+        '<input placeholder="Lưu lượng (VD: 300L/H nắp đỏ)" value="' + escHtml(v.label || '') + '" class="flow-label col-span-6 px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-white">' +
+        '<input placeholder="Mã KiotViet (SP1511)" value="' + escHtml(v.kiotviet_sku || '') + '" class="flow-sku col-span-4 px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-amber-300 font-mono uppercase">' +
+        '<button type="button" onclick="this.parentElement.remove()" class="col-span-2 py-1.5 rounded bg-slate-800 hover:bg-rose-900/50 text-rose-400">✕</button>';
+      container.appendChild(div);
+    }
+
+    // === DYNAMIC BUNDLE ROWS ===
+    function addBundleRow(item) {
+      const b = item || { code: '', name: '', price: '', components: '', kiotviet_skus: '', image_url: '' };
+      bundleRowCounter += 1;
+      const imgInputId = 'bundleImg_' + bundleRowCounter;
+      const container = document.getElementById('bundleRowsContainer');
+      const div = document.createElement('div');
+      div.className = 'bundle-row p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5';
+      div.innerHTML =
+        '<div class="grid grid-cols-12 gap-1.5 items-center">' +
+          '<input placeholder="Mã ngắn (PE10)" value="' + escHtml(b.code || '') + '" class="bundle-code col-span-3 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-cyan-300 font-mono uppercase">' +
+          '<input placeholder="Tên bộ (VD: Bộ gắn dây mềm 10mm)" value="' + escHtml(b.name || '') + '" class="bundle-name col-span-5 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white">' +
+          '<input type="number" min="0" placeholder="Giá bộ" value="' + escHtml(b.price || '') + '" class="bundle-price col-span-3 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-emerald-400 font-mono">' +
+          '<button type="button" onclick="this.closest(\\'.bundle-row\\').remove()" class="col-span-1 py-1 rounded bg-slate-800 hover:bg-rose-900/50 text-rose-400">✕</button>' +
+        '</div>' +
+        '<input placeholder="Thành phần nói với khách (VD: Đầu béc + đuôi socket 21 + nối thẳng PE10)" value="' + escHtml(b.components || '') + '" class="bundle-comp w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200">' +
+        '<input placeholder="Mã KiotViet nội bộ cho Sale (VD: SP1511/SP1512/SP1485 + SP1407 + SP0702)" value="' + escHtml(b.kiotviet_skus || '') + '" class="bundle-kiot w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono">' +
+        '<div class="flex gap-1.5">' +
+          '<input id="' + imgInputId + '" placeholder="Link ảnh riêng của bộ (tùy chọn)" value="' + escHtml(b.image_url || '') + '" class="bundle-img flex-1 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-300 font-mono">' +
+          '<button type="button" onclick="pickAndUpload(\\'' + imgInputId + '\\', \\'image/*\\', this)" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 whitespace-nowrap"><i class="fa-solid fa-upload mr-1"></i>Ảnh bộ</button>' +
+        '</div>';
+      container.appendChild(div);
     }
 
     // === HEALTH ===
@@ -438,7 +570,7 @@ export function renderAdminDashboard(): string {
       try {
         const res = await fetch('/api/products');
         allProductsCache = await res.json();
-        document.getElementById('productCountBadge').innerText = allProductsCache.length + ' SP';
+        document.getElementById('productCountBadge').innerText = allProductsCache.length + ' dòng SP';
 
         const list = document.getElementById('productsList');
         if (allProductsCache.length === 0) {
@@ -446,33 +578,53 @@ export function renderAdminDashboard(): string {
         } else {
           list.innerHTML = allProductsCache.map(p => {
             const thumb = p.image_url
-              ? '<img src="' + escHtml(p.image_url) + '" class="w-14 h-14 rounded-lg object-cover border border-slate-700 bg-slate-950 shrink-0" onerror="this.style.display=\\'none\\'">'
-              : '<div class="w-14 h-14 rounded-lg border border-slate-800 bg-slate-950 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-regular fa-image"></i></div>';
+              ? '<img src="' + escHtml(p.image_url) + '" class="w-16 h-16 rounded-xl object-cover border border-slate-700 bg-slate-950 shrink-0" onerror="this.style.display=\\'none\\'">'
+              : '<div class="w-16 h-16 rounded-xl border border-slate-800 bg-slate-950 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-regular fa-image"></i></div>';
+
             const videoBadge = p.video_url
               ? '<a href="' + escHtml(p.video_url) + '" target="_blank" class="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 text-[11px] hover:underline">🎬 Có Video</a>'
               : '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-500 text-[11px]">Chưa có video</span>';
+
             const priceText = Number(p.price || 0).toLocaleString('vi-VN') + 'đ';
 
-            return '<div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 flex items-start gap-3">' +
+            const flowBadges = (p.flow_variants || []).map(v =>
+              '<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-200">' +
+                escHtml(v.label) +
+                (v.kiotviet_sku ? ' <code class="text-amber-300 font-mono">[' + escHtml(v.kiotviet_sku) + ']</code>' : '') +
+              '</span>'
+            ).join(' ');
+
+            const bundleBadges = (p.bundles || []).map(b =>
+              '<div class="text-[11px] text-cyan-300 bg-cyan-950/40 border border-cyan-900/60 rounded px-2 py-1">' +
+                '<strong>' + escHtml(b.name) + ': ' + Number(b.price || 0).toLocaleString('vi-VN') + 'đ</strong>' +
+                (b.components ? ' <span class="text-slate-400">(' + escHtml(b.components) + ')</span>' : '') +
+                (b.kiotviet_skus ? ' <span class="text-amber-300 font-mono">→ ' + escHtml(b.kiotviet_skus) + '</span>' : '') +
+              '</div>'
+            ).join('');
+
+            return '<div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 flex items-start gap-3.5">' +
               thumb +
-              '<div class="flex-1 min-w-0">' +
+              '<div class="flex-1 min-w-0 space-y-1.5">' +
                 '<div class="flex flex-wrap items-center gap-2">' +
-                  '<span class="font-mono text-xs font-bold text-emerald-400">' + escHtml(p.sku) + '</span>' +
-                  '<span class="font-semibold text-xs text-white">' + escHtml(p.name) + '</span>' +
-                  '<span class="font-mono text-xs text-cyan-400 font-bold">' + priceText + '</span>' +
+                  '<span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">' + escHtml(p.sku) + '</span>' +
+                  '<span class="font-bold text-sm text-white">' + escHtml(p.name) + '</span>' +
+                  '<span class="font-mono text-xs text-cyan-400 font-bold">Lẻ: ' + priceText + '</span>' +
                   videoBadge +
                 '</div>' +
-                '<p class="text-[11px] text-slate-400 mt-1">' + escHtml(p.specs || 'Chưa nhập đặc điểm') + '</p>' +
+                (flowBadges ? '<div class="flex flex-wrap gap-1.5">' + flowBadges + '</div>' : '') +
+                (bundleBadges ? '<div class="space-y-1 pt-0.5">' + bundleBadges + '</div>' : '') +
+                (p.technical_specs ? '<p class="text-[11px] text-slate-300"><strong>Thông số:</strong> ' + escHtml(p.technical_specs) + '</p>' : '') +
+                (p.highlights ? '<p class="text-[11px] text-emerald-300/90"><strong>Ưu điểm:</strong> ' + escHtml(p.highlights) + '</p>' : '') +
+                (p.suitable_for ? '<p class="text-[11px] text-slate-400"><strong>Phù hợp:</strong> ' + escHtml(p.suitable_for) + '</p>' : '') +
               '</div>' +
-              '<div class="flex gap-1.5 shrink-0">' +
-                '<button onclick="editProduct(\\'' + escHtml(p.sku) + '\\')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded text-[11px]">Sửa</button>' +
-                '<button onclick="removeProduct(\\'' + escHtml(p.sku) + '\\')" class="px-2.5 py-1 bg-slate-800 hover:bg-rose-900/50 text-rose-400 rounded text-[11px]">Xóa</button>' +
+              '<div class="flex flex-col gap-1.5 shrink-0">' +
+                '<button onclick="editProduct(\\'' + escHtml(p.sku) + '\\')" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded text-[11px]">Sửa</button>' +
+                '<button onclick="removeProduct(\\'' + escHtml(p.sku) + '\\')" class="px-3 py-1 bg-slate-800 hover:bg-rose-900/50 text-rose-400 rounded text-[11px]">Xóa</button>' +
               '</div>' +
             '</div>';
           }).join('');
         }
 
-        // Cập nhật checkbox sản phẩm bên Tab Fanpage (giữ lại lựa chọn đang tick)
         const currentSelected = Array.from(document.querySelectorAll('.page-prod-cb:checked')).map(el => el.value);
         renderProductCheckboxes(currentSelected);
       } catch (err) {
@@ -483,36 +635,68 @@ export function renderAdminDashboard(): string {
     function editProduct(sku) {
       const p = allProductsCache.find(x => x.sku === sku);
       if (!p) return;
-      document.getElementById('productFormTitle').innerHTML = '<i class="fa-solid fa-pen text-emerald-400"></i> Đang sửa: ' + escHtml(p.sku);
+      document.getElementById('productFormTitle').innerHTML = '<i class="fa-solid fa-pen text-emerald-400"></i> Đang sửa: ' + escHtml(p.name);
       document.getElementById('prodSkuInput').value = p.sku;
       document.getElementById('prodNameInput').value = p.name;
       document.getElementById('prodPriceInput').value = p.price;
-      document.getElementById('prodSpecsInput').value = p.specs || '';
+      document.getElementById('prodTechSpecsInput').value = p.technical_specs || '';
+      document.getElementById('prodHighlightsInput').value = p.highlights || '';
+      document.getElementById('prodSuitableInput').value = p.suitable_for || '';
       document.getElementById('prodImageInput').value = p.image_url || '';
       document.getElementById('prodVideoInput').value = p.video_url || '';
+
+      document.getElementById('flowRowsContainer').innerHTML = '';
+      (p.flow_variants || []).forEach(v => addFlowRow(v));
+
+      document.getElementById('bundleRowsContainer').innerHTML = '';
+      (p.bundles || []).forEach(b => addBundleRow(b));
+
       switchTab('products');
     }
 
     function resetProductForm() {
-      document.getElementById('productFormTitle').innerHTML = '<i class="fa-solid fa-plus-circle text-emerald-400"></i> Thêm / Sửa Sản Phẩm';
+      document.getElementById('productFormTitle').innerHTML = '<i class="fa-solid fa-plus-circle text-emerald-400"></i> Thêm / Sửa Dòng Sản Phẩm';
       document.getElementById('prodSkuInput').value = '';
       document.getElementById('prodNameInput').value = '';
       document.getElementById('prodPriceInput').value = '';
-      document.getElementById('prodSpecsInput').value = '';
+      document.getElementById('prodTechSpecsInput').value = '';
+      document.getElementById('prodHighlightsInput').value = '';
+      document.getElementById('prodSuitableInput').value = '';
       document.getElementById('prodImageInput').value = '';
       document.getElementById('prodVideoInput').value = '';
+      document.getElementById('flowRowsContainer').innerHTML = '';
+      document.getElementById('bundleRowsContainer').innerHTML = '';
     }
 
     async function saveProduct(e) {
       e.preventDefault();
+      const flow_variants = Array.from(document.querySelectorAll('#flowRowsContainer .flow-row')).map(row => ({
+        label: row.querySelector('.flow-label').value.trim(),
+        kiotviet_sku: row.querySelector('.flow-sku').value.trim().toUpperCase(),
+      })).filter(v => v.label);
+
+      const bundles = Array.from(document.querySelectorAll('#bundleRowsContainer .bundle-row')).map(row => ({
+        code: row.querySelector('.bundle-code').value.trim().toUpperCase(),
+        name: row.querySelector('.bundle-name').value.trim(),
+        price: Number(row.querySelector('.bundle-price').value || 0),
+        components: row.querySelector('.bundle-comp').value.trim(),
+        kiotviet_skus: row.querySelector('.bundle-kiot').value.trim(),
+        image_url: row.querySelector('.bundle-img').value.trim(),
+      })).filter(b => b.name && b.price > 0);
+
       const payload = {
         sku: document.getElementById('prodSkuInput').value.trim().toUpperCase(),
         name: document.getElementById('prodNameInput').value.trim(),
         price: Number(document.getElementById('prodPriceInput').value || 0),
-        specs: document.getElementById('prodSpecsInput').value.trim(),
+        flow_variants,
+        bundles,
+        technical_specs: document.getElementById('prodTechSpecsInput').value.trim(),
+        highlights: document.getElementById('prodHighlightsInput').value.trim(),
+        suitable_for: document.getElementById('prodSuitableInput').value.trim(),
         image_url: document.getElementById('prodImageInput').value.trim(),
         video_url: document.getElementById('prodVideoInput').value.trim(),
       };
+
       const res = await fetch('/api/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -529,7 +713,7 @@ export function renderAdminDashboard(): string {
     }
 
     async function removeProduct(sku) {
-      if (!confirm('Xóa sản phẩm ' + sku + ' khỏi kho?')) return;
+      if (!confirm('Xóa dòng sản phẩm ' + sku + ' khỏi kho?')) return;
       await fetch('/api/products/' + encodeURIComponent(sku), { method: 'DELETE' });
       await loadProducts();
       await loadPages();
@@ -554,7 +738,11 @@ export function renderAdminDashboard(): string {
             : '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px]">⚙️ Dùng Token mặc định</span>';
 
           const skuTags = (p.product_skus && p.product_skus.length > 0)
-            ? p.product_skus.map(s => '<span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/70 font-mono text-[11px]">' + escHtml(s) + '</span>').join(' ')
+            ? p.product_skus.map(s => {
+                const found = allProductsCache.find(x => x.sku === s);
+                const label = found ? found.name : s;
+                return '<span class="px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800/70 text-[11px]">' + escHtml(label) + '</span>';
+              }).join(' ')
             : '<span class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800/70 text-[11px]">Bán toàn bộ kho</span>';
 
           const noteHtml = p.extra_note
@@ -648,9 +836,7 @@ export function renderAdminDashboard(): string {
         const res = await fetch('/api/prompt');
         const data = await res.json();
         document.getElementById('systemPromptInput').value = data.prompt || '';
-      } catch (err) {
-        console.error('Load prompt error:', err);
-      }
+      } catch {}
     }
 
     async function savePrompt() {
@@ -664,12 +850,14 @@ export function renderAdminDashboard(): string {
       if (data.ok) {
         const st = document.getElementById('promptSaveStatus');
         st.classList.remove('hidden');
-        setTimeout(() => st.classList.add('hidden'), 3000);
+        setTimeout(() => statusHide(st), 3000);
       }
     }
 
+    function statusHide(el) { el.classList.add('hidden'); }
+
     async function resetPromptDefault() {
-      if (!confirm('Nạp lại bản Luật Giao Tiếp Chung chân chất mặc định (bỏ dấu . ?, tách riêng sản phẩm)?')) return;
+      if (!confirm('Nạp lại bản Luật Giao Tiếp Chung chân chất mặc định (bỏ dấu . ?, cấm đọc mã hàng)?')) return;
       const res = await fetch('/api/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

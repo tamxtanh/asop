@@ -24,7 +24,7 @@ import { isAiSentMessage } from './services/pancake';
 import { startTelegramPolling } from './services/telegram';
 import { BufferedMessage, startDebounceWorker } from './worker';
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: true, bodyLimit: 30 * 1024 * 1024 });
 
 import fs from 'fs';
 
@@ -32,6 +32,15 @@ app.addHook('onRequest', async (req, reply) => {
   const line = `[${new Date().toISOString()}] ${req.method} ${req.url} - Headers: ${JSON.stringify(req.headers)}\n`;
   fs.appendFileSync('webhook.log', line);
 });
+
+// Parser nhị phân cho API upload trực tiếp Ảnh & Video (tối đa 30MB, không bị biến dạng chuỗi UTF-8)
+app.addContentTypeParser(
+  'application/octet-stream',
+  { parseAs: 'buffer', bodyLimit: 30 * 1024 * 1024 },
+  (_req, body, done) => {
+    done(null, body);
+  }
+);
 
 // Hỗ trợ tất cả Content-Type từ Botcake (chống lỗi 415 Unsupported Media Type và lỗi Empty Body)
 app.addContentTypeParser(['application/json', 'text/plain', '*'], { parseAs: 'string' }, (req, body, done) => {
@@ -218,6 +227,56 @@ app.post('/api/conversations/toggle-ai', async (req, reply) => {
     .eq('psid', psid);
 
   return { ok: true, pageId, psid, ai_enabled: Boolean(enable) };
+});
+
+// === API UPLOAD TRỰC TIẾP ẢNH & VIDEO LÊN KHO LƯU TRỮ ===
+app.post('/api/upload', async (req, reply) => {
+  try {
+    const rawBuf = req.body as Buffer;
+    if (!Buffer.isBuffer(rawBuf) || rawBuf.length === 0) {
+      return reply.code(400).send({ ok: false, error: 'Không nhận được dữ liệu file' });
+    }
+    const maxBytes = 25 * 1024 * 1024; // Giới hạn cứng 25MB của Facebook Messenger
+    if (rawBuf.length > maxBytes) {
+      return reply
+        .code(400)
+        .send({ ok: false, error: 'File vượt quá giới hạn 25MB của Facebook Messenger, vui lòng nén nhỏ hơn' });
+    }
+
+    const query = (req.query as { filename?: string }) || {};
+    const origName = String(query.filename || 'file.bin').trim();
+    const dotIdx = origName.lastIndexOf('.');
+    const ext = (dotIdx >= 0 ? origName.slice(dotIdx) : '').toLowerCase().replace(/[^.a-z0-9]/g, '') || '.bin';
+    const stem = (dotIdx >= 0 ? origName.slice(0, dotIdx) : origName)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 40) || 'media';
+
+    const headerMime = String(req.headers['x-file-mime'] || '').trim();
+    const mimeByExt: Record<string, string> = {
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+      '.mp4': 'video/mp4',
+      '.mov': 'video/quicktime',
+    };
+    const contentType = headerMime || mimeByExt[ext] || 'application/octet-stream';
+    const objectPath = `uploads/${Date.now()}_${stem}${ext}`;
+
+    const { error } = await supabase.storage
+      .from('product-images')
+      .upload(objectPath, rawBuf, { contentType, upsert: true });
+
+    if (error) {
+      return reply.code(500).send({ ok: false, error: `Upload lỗi: ${error.message}` });
+    }
+
+    const { data: pub } = supabase.storage.from('product-images').getPublicUrl(objectPath);
+    return { ok: true, url: pub.publicUrl, size: rawBuf.length, path: objectPath };
+  } catch (err: any) {
+    return reply.code(500).send({ ok: false, error: err?.message || 'upload_failed' });
+  }
 });
 
 // === API QUẢN LÝ KHO SẢN PHẨM (ẢNH & VIDEO) ===

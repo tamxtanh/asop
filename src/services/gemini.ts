@@ -1,6 +1,9 @@
 import { config } from '../config';
 import { redis } from '../clients';
-import { buildPageSystemPrompt } from './catalog';
+import {
+  buildPageSystemPrompt,
+  buildSaleCatalogReference,
+} from './catalog';
 
 interface StoredTurn {
   role: 'user' | 'model';
@@ -203,8 +206,11 @@ export async function summarizeGeminiLead(
 ): Promise<string> {
   if (!config.geminiApiKey) return '';
   try {
-    const history = await getGeminiHistory(pageId, psid);
-    if (history.length === 0) return '';
+    const [history, saleRef] = await Promise.all([
+      getGeminiHistory(pageId, psid),
+      buildSaleCatalogReference(pageId),
+    ]);
+    if (history.length === 0 && !latestText.trim()) return '';
 
     const transcript = history
       .slice(-16)
@@ -212,15 +218,22 @@ export async function summarizeGeminiLead(
       .join('\n');
 
     const prompt = [
-      'Đọc đoạn hội thoại sau và tóm tắt thật ngắn gọn trong đúng 1-2 câu tiếng Việt (loại cây, số gốc, mẫu béc khách quan tâm, yêu cầu đặc biệt) để chuyển nhân viên kỹ thuật gọi điện chốt đơn:',
+      'Đọc đoạn hội thoại và bảng mã KiotViet nội bộ bên dưới để tóm tắt ngắn gọn trong 1-2 dòng văn bản thuần (không dùng dấu ** markdown) cho nhân viên Sale gọi chốt đơn.',
+      'Yêu cầu: Ghi rõ nhu cầu (cây trồng, số lượng, mẫu béc, lưu lượng, cỡ ống) và nếu đã xác định được loại béc/lưu lượng/bộ nối thì ghi kèm đúng Mã KiotViet tương ứng để Sale lên đơn nhanh (nếu khách chưa chốt lưu lượng cụ thể thì liệt kê các mã lưu lượng có thể chọn).',
       '',
+      '# BẢNG MÃ KIOTVIET NỘI BỘ:',
+      saleRef || '(Không có)',
+      '',
+      '# HỘI THOẠI:',
       transcript,
       `Khách (mới nhất): ${latestText}`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const generationConfig: Record<string, unknown> = {
       temperature: 0.2,
-      maxOutputTokens: 200,
+      maxOutputTokens: 250,
     };
     if (config.geminiModel.startsWith('gemini-2.5')) {
       generationConfig.thinkingConfig = { thinkingBudget: 0 };
