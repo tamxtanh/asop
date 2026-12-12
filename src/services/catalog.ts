@@ -63,6 +63,7 @@ const DEFAULT_PRODUCT_ENRICHMENT: Record<string, Partial<ProductRecord>> = {
   SP1511: {
     name: 'Béc tưới Hổ Mang ren ngoài 21mm',
     price: 11000,
+    image_url: 'https://ffljsjxrjnzawiorcqix.supabase.co/storage/v1/object/public/product-images/SP1511_POSTER.jpg',
     flow_variants: [
       { label: '300L/H (nắp đỏ)', kiotviet_sku: 'SP1511', price: 11000 },
       { label: '400L/H (nắp xanh)', kiotviet_sku: 'SP1512', price: 11000 },
@@ -75,6 +76,7 @@ const DEFAULT_PRODUCT_ENRICHMENT: Record<string, Partial<ProductRecord>> = {
         price: 13700,
         components: 'Đầu béc Hổ Mang + nối ren trong 21-21mm dày',
         kiotviet_skus: 'Đầu béc (SP1511 300L / SP1512 400L / SP1485 570L) + SP0692 (Nối ren trong 21-21 dày)',
+        image_url: 'https://ffljsjxrjnzawiorcqix.supabase.co/storage/v1/object/public/product-images/SP1511_REN21.jpg',
       },
       {
         code: 'PE10',
@@ -82,6 +84,7 @@ const DEFAULT_PRODUCT_ENRICHMENT: Record<string, Partial<ProductRecord>> = {
         price: 14200,
         components: 'Đầu béc Hổ Mang + đuôi gắn béc ren trong 21 socket + nối thẳng 1 đầu trơn qua PE10',
         kiotviet_skus: 'Đầu béc (SP1511 300L / SP1512 400L / SP1485 570L) + SP1407 (Đuôi socket 21) + SP0702 (Nối thẳng PE10)',
+        image_url: 'https://ffljsjxrjnzawiorcqix.supabase.co/storage/v1/object/public/product-images/SP1511_PE10.jpg',
       },
       {
         code: 'PE12',
@@ -89,6 +92,7 @@ const DEFAULT_PRODUCT_ENRICHMENT: Record<string, Partial<ProductRecord>> = {
         price: 13000,
         components: 'Đầu béc Hổ Mang + đuôi ren 21mm ra ống PE 12mm',
         kiotviet_skus: 'Đầu béc (SP1511 300L / SP1512 400L / SP1485 570L) + SP1651 (Đuôi ren 21 ra PE 12mm)',
+        image_url: 'https://ffljsjxrjnzawiorcqix.supabase.co/storage/v1/object/public/product-images/SP1511_PE12.jpg',
       },
     ],
     technical_specs: 'Chân ren ngoài 21mm, bán kính phun 4m - 6m (đường kính 8m - 12m), áp suất hoạt động 0.5 - 3.0 bar',

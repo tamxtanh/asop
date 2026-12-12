@@ -199,26 +199,28 @@ export function renderAdminDashboard(): string {
             <input id="prodSuitableInput" placeholder="VD: Rau màu, hoa màu, cây ăn trái tán vừa và lớn" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-emerald-500">
           </div>
 
-          <!-- 8: Media Ảnh chính & Video (có nút Upload trực tiếp) -->
+          <!-- 8: Media Ảnh chính & Video (có nút Upload trực tiếp & Xem trước) -->
           <div class="p-3 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3">
             <label class="block text-slate-200 font-semibold">8. Kho Ảnh & Video Sản Phẩm (Tối đa 25MB/file)</label>
             <div>
               <span class="block text-[11px] text-slate-400 mb-1">Ảnh chính (Poster / Ảnh tổng hợp sản phẩm)</span>
               <div class="flex gap-2">
-                <input id="prodImageInput" placeholder="https://.../poster.jpg" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+                <input id="prodImageInput" oninput="refreshMainMediaPreviews()" placeholder="https://.../poster.jpg" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
                 <button type="button" onclick="pickAndUpload('prodImageInput', 'image/*', this)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 whitespace-nowrap">
                   <i class="fa-solid fa-upload mr-1"></i>Tải ảnh
                 </button>
               </div>
+              <div id="prodImagePreviewWrap" class="mt-2 hidden"></div>
             </div>
             <div>
               <span class="block text-[11px] text-slate-400 mb-1">Video phun thực tế (.mp4 dưới 25MB)</span>
               <div class="flex gap-2">
-                <input id="prodVideoInput" placeholder="https://.../video.mp4" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
+                <input id="prodVideoInput" oninput="refreshMainMediaPreviews()" placeholder="https://.../video.mp4" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white font-mono focus:outline-none focus:border-emerald-500">
                 <button type="button" onclick="pickAndUpload('prodVideoInput', 'video/mp4,video/*', this)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 whitespace-nowrap">
                   <i class="fa-solid fa-video mr-1"></i>Tải video
                 </button>
               </div>
+              <div id="prodVideoPreviewWrap" class="mt-2 hidden"></div>
             </div>
           </div>
 
@@ -426,6 +428,24 @@ export function renderAdminDashboard(): string {
     </div>
   </section>
 
+  <!-- ==================== MODAL XEM CHI TIẾT TOÀN BỘ SẢN PHẨM ==================== -->
+  <div id="productDetailModal" onclick="if(event.target===this)closeProductDetail()" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 md:p-6">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/70">
+        <div id="detailModalHeader" class="flex flex-wrap items-center gap-2.5 min-w-0"></div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="detailEditBtn" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition">
+            <i class="fa-solid fa-pen mr-1"></i>Sửa sản phẩm
+          </button>
+          <button onclick="closeProductDetail()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">
+            Đóng ✕
+          </button>
+        </div>
+      </div>
+      <div id="detailModalBody" class="p-5 overflow-y-auto space-y-5 text-xs"></div>
+    </div>
+  </div>
+
   <script>
     let allProductsCache = [];
     let allPagesCache = [];
@@ -482,7 +502,10 @@ export function renderAdminDashboard(): string {
             alert('Tải file thất bại: ' + (data.error || 'Unknown'));
           } else {
             const inp = document.getElementById(targetInputId);
-            if (inp) inp.value = data.url;
+            if (inp) {
+              inp.value = data.url;
+              inp.dispatchEvent(new Event('input'));
+            }
           }
         } catch (err) {
           alert('Lỗi kết nối khi tải file: ' + err.message);
@@ -510,10 +533,53 @@ export function renderAdminDashboard(): string {
     }
 
     // === DYNAMIC BUNDLE ROWS ===
+    function updateBundleThumb(imgInputId, thumbId) {
+      const inp = document.getElementById(imgInputId);
+      const wrap = document.getElementById(thumbId);
+      if (!inp || !wrap) return;
+      const url = inp.value.trim();
+      if (!url) {
+        wrap.innerHTML = '';
+        wrap.classList.add('hidden');
+        return;
+      }
+      wrap.classList.remove('hidden');
+      wrap.innerHTML = '<a href="' + escHtml(url) + '" target="_blank" class="inline-flex items-center gap-2 p-1.5 rounded bg-slate-950 border border-slate-800 hover:border-cyan-600">' +
+        '<img src="' + escHtml(url) + '" class="h-12 w-auto rounded object-contain bg-white" onerror="this.style.display=\\'none\\'">' +
+        '<span class="text-[10px] text-cyan-400">Xem ảnh gốc ↗</span>' +
+      '</a>';
+    }
+
+    function refreshMainMediaPreviews() {
+      const imgUrl = (document.getElementById('prodImageInput').value || '').trim();
+      const imgWrap = document.getElementById('prodImagePreviewWrap');
+      if (imgUrl) {
+        imgWrap.classList.remove('hidden');
+        imgWrap.innerHTML = '<a href="' + escHtml(imgUrl) + '" target="_blank" class="inline-flex items-center gap-2 p-1.5 rounded bg-slate-900 border border-slate-800">' +
+          '<img src="' + escHtml(imgUrl) + '" class="h-16 w-auto rounded object-contain bg-white" onerror="this.style.display=\\'none\\'">' +
+          '<span class="text-[11px] text-cyan-400">Mở ảnh chính ↗</span>' +
+        '</a>';
+      } else {
+        imgWrap.innerHTML = '';
+        imgWrap.classList.add('hidden');
+      }
+
+      const vidUrl = (document.getElementById('prodVideoInput').value || '').trim();
+      const vidWrap = document.getElementById('prodVideoPreviewWrap');
+      if (vidUrl) {
+        vidWrap.classList.remove('hidden');
+        vidWrap.innerHTML = '<video src="' + escHtml(vidUrl) + '" controls preload="metadata" class="w-full max-h-40 rounded-lg border border-slate-800 bg-black"></video>';
+      } else {
+        vidWrap.innerHTML = '';
+        vidWrap.classList.add('hidden');
+      }
+    }
+
     function addBundleRow(item) {
       const b = item || { code: '', name: '', price: '', components: '', kiotviet_skus: '', image_url: '' };
       bundleRowCounter += 1;
       const imgInputId = 'bundleImg_' + bundleRowCounter;
+      const thumbId = 'bundleThumb_' + bundleRowCounter;
       const container = document.getElementById('bundleRowsContainer');
       const div = document.createElement('div');
       div.className = 'bundle-row p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5';
@@ -527,10 +593,12 @@ export function renderAdminDashboard(): string {
         '<input placeholder="Thành phần nói với khách (VD: Đầu béc + đuôi socket 21 + nối thẳng PE10)" value="' + escHtml(b.components || '') + '" class="bundle-comp w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-200">' +
         '<input placeholder="Mã KiotViet nội bộ cho Sale (VD: SP1511/SP1512/SP1485 + SP1407 + SP0702)" value="' + escHtml(b.kiotviet_skus || '') + '" class="bundle-kiot w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono">' +
         '<div class="flex gap-1.5">' +
-          '<input id="' + imgInputId + '" placeholder="Link ảnh riêng của bộ (tùy chọn)" value="' + escHtml(b.image_url || '') + '" class="bundle-img flex-1 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-300 font-mono">' +
+          '<input id="' + imgInputId + '" oninput="updateBundleThumb(\\'' + imgInputId + '\\', \\'' + thumbId + '\\')" placeholder="Link ảnh riêng của bộ (tùy chọn)" value="' + escHtml(b.image_url || '') + '" class="bundle-img flex-1 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-300 font-mono">' +
           '<button type="button" onclick="pickAndUpload(\\'' + imgInputId + '\\', \\'image/*\\', this)" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-cyan-300 whitespace-nowrap"><i class="fa-solid fa-upload mr-1"></i>Ảnh bộ</button>' +
-        '</div>';
+        '</div>' +
+        '<div id="' + thumbId + '" class="hidden"></div>';
       container.appendChild(div);
+      updateBundleThumb(imgInputId, thumbId);
     }
 
     // === HEALTH ===
@@ -578,11 +646,11 @@ export function renderAdminDashboard(): string {
         } else {
           list.innerHTML = allProductsCache.map(p => {
             const thumb = p.image_url
-              ? '<img src="' + escHtml(p.image_url) + '" class="w-16 h-16 rounded-xl object-cover border border-slate-700 bg-slate-950 shrink-0" onerror="this.style.display=\\'none\\'">'
-              : '<div class="w-16 h-16 rounded-xl border border-slate-800 bg-slate-950 flex items-center justify-center text-slate-600 shrink-0"><i class="fa-regular fa-image"></i></div>';
+              ? '<img onclick="viewProductDetail(\\'' + escHtml(p.sku) + '\\')" title="Bấm để xem chi tiết" src="' + escHtml(p.image_url) + '" class="w-16 h-16 rounded-xl object-cover border border-slate-700 bg-slate-950 shrink-0 cursor-pointer hover:border-cyan-400 transition" onerror="this.style.display=\\'none\\'">'
+              : '<div onclick="viewProductDetail(\\'' + escHtml(p.sku) + '\\')" class="w-16 h-16 rounded-xl border border-slate-800 bg-slate-950 flex items-center justify-center text-slate-600 shrink-0 cursor-pointer"><i class="fa-regular fa-image"></i></div>';
 
             const videoBadge = p.video_url
-              ? '<a href="' + escHtml(p.video_url) + '" target="_blank" class="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 text-[11px] hover:underline">🎬 Có Video</a>'
+              ? '<button type="button" onclick="viewProductDetail(\\'' + escHtml(p.sku) + '\\')" class="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 text-[11px] hover:bg-amber-900">🎬 Có Video</button>'
               : '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-500 text-[11px]">Chưa có video</span>';
 
             const priceText = Number(p.price || 0).toLocaleString('vi-VN') + 'đ';
@@ -594,31 +662,38 @@ export function renderAdminDashboard(): string {
               '</span>'
             ).join(' ');
 
-            const bundleBadges = (p.bundles || []).map(b =>
-              '<div class="text-[11px] text-cyan-300 bg-cyan-950/40 border border-cyan-900/60 rounded px-2 py-1">' +
-                '<strong>' + escHtml(b.name) + ': ' + Number(b.price || 0).toLocaleString('vi-VN') + 'đ</strong>' +
-                (b.components ? ' <span class="text-slate-400">(' + escHtml(b.components) + ')</span>' : '') +
-                (b.kiotviet_skus ? ' <span class="text-amber-300 font-mono">→ ' + escHtml(b.kiotviet_skus) + '</span>' : '') +
-              '</div>'
-            ).join('');
+            const bundleBadges = (p.bundles || []).map(b => {
+              const bThumb = b.image_url
+                ? '<img src="' + escHtml(b.image_url) + '" class="w-12 h-10 rounded object-contain bg-white border border-slate-700 shrink-0">'
+                : '';
+              return '<div class="text-[11px] text-cyan-300 bg-cyan-950/40 border border-cyan-900/60 rounded-lg p-1.5 flex items-center gap-2.5">' +
+                bThumb +
+                '<div class="min-w-0">' +
+                  '<div><span class="font-mono text-[10px] px-1 py-0.5 rounded bg-slate-900 text-cyan-400 mr-1">' + escHtml(b.code || '') + '</span><strong>' + escHtml(b.name) + ': ' + Number(b.price || 0).toLocaleString('vi-VN') + 'đ</strong></div>' +
+                  (b.components ? '<div class="text-slate-400">' + escHtml(b.components) + '</div>' : '') +
+                  (b.kiotviet_skus ? '<div class="text-amber-300 font-mono">KiotViet: ' + escHtml(b.kiotviet_skus) + '</div>' : '') +
+                '</div>' +
+              '</div>';
+            }).join('');
 
             return '<div class="p-4 rounded-xl bg-slate-950/80 border border-slate-800 flex items-start gap-3.5">' +
               thumb +
               '<div class="flex-1 min-w-0 space-y-1.5">' +
                 '<div class="flex flex-wrap items-center gap-2">' +
                   '<span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">' + escHtml(p.sku) + '</span>' +
-                  '<span class="font-bold text-sm text-white">' + escHtml(p.name) + '</span>' +
+                  '<button type="button" onclick="viewProductDetail(\\'' + escHtml(p.sku) + '\\')" class="font-bold text-sm text-white hover:text-cyan-300 text-left">' + escHtml(p.name) + '</button>' +
                   '<span class="font-mono text-xs text-cyan-400 font-bold">Lẻ: ' + priceText + '</span>' +
                   videoBadge +
                 '</div>' +
                 (flowBadges ? '<div class="flex flex-wrap gap-1.5">' + flowBadges + '</div>' : '') +
-                (bundleBadges ? '<div class="space-y-1 pt-0.5">' + bundleBadges + '</div>' : '') +
+                (bundleBadges ? '<div class="space-y-1.5 pt-0.5">' + bundleBadges + '</div>' : '') +
                 (p.technical_specs ? '<p class="text-[11px] text-slate-300"><strong>Thông số:</strong> ' + escHtml(p.technical_specs) + '</p>' : '') +
                 (p.highlights ? '<p class="text-[11px] text-emerald-300/90"><strong>Ưu điểm:</strong> ' + escHtml(p.highlights) + '</p>' : '') +
                 (p.suitable_for ? '<p class="text-[11px] text-slate-400"><strong>Phù hợp:</strong> ' + escHtml(p.suitable_for) + '</p>' : '') +
               '</div>' +
               '<div class="flex flex-col gap-1.5 shrink-0">' +
-                '<button onclick="editProduct(\\'' + escHtml(p.sku) + '\\')" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 rounded text-[11px]">Sửa</button>' +
+                '<button onclick="viewProductDetail(\\'' + escHtml(p.sku) + '\\')" class="px-3 py-1 bg-cyan-950 hover:bg-cyan-900 text-cyan-300 border border-cyan-800 rounded text-[11px] font-semibold"><i class="fa-regular fa-eye mr-1"></i>Chi tiết</button>' +
+                '<button onclick="editProduct(\\'' + escHtml(p.sku) + '\\')" class="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded text-[11px]">Sửa</button>' +
                 '<button onclick="removeProduct(\\'' + escHtml(p.sku) + '\\')" class="px-3 py-1 bg-slate-800 hover:bg-rose-900/50 text-rose-400 rounded text-[11px]">Xóa</button>' +
               '</div>' +
             '</div>';
@@ -644,6 +719,7 @@ export function renderAdminDashboard(): string {
       document.getElementById('prodSuitableInput').value = p.suitable_for || '';
       document.getElementById('prodImageInput').value = p.image_url || '';
       document.getElementById('prodVideoInput').value = p.video_url || '';
+      refreshMainMediaPreviews();
 
       document.getElementById('flowRowsContainer').innerHTML = '';
       (p.flow_variants || []).forEach(v => addFlowRow(v));
@@ -652,6 +728,97 @@ export function renderAdminDashboard(): string {
       (p.bundles || []).forEach(b => addBundleRow(b));
 
       switchTab('products');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function closeProductDetail() {
+      const modal = document.getElementById('productDetailModal');
+      modal.classList.add('hidden');
+      document.getElementById('detailModalBody').innerHTML = '';
+    }
+
+    function viewProductDetail(sku) {
+      const p = allProductsCache.find(x => x.sku === sku);
+      if (!p) return;
+      const priceText = Number(p.price || 0).toLocaleString('vi-VN') + 'đ';
+
+      document.getElementById('detailModalHeader').innerHTML =
+        '<span class="font-mono text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800">' + escHtml(p.sku) + '</span>' +
+        '<h3 class="text-base md:text-lg font-bold text-white">' + escHtml(p.name) + '</h3>' +
+        '<span class="font-mono text-sm font-bold text-cyan-400">Giá lẻ cơ bản: ' + priceText + '/cái</span>';
+
+      document.getElementById('detailEditBtn').onclick = () => {
+        closeProductDetail();
+        editProduct(p.sku);
+      };
+
+      const mainImgHtml = p.image_url
+        ? '<a href="' + escHtml(p.image_url) + '" target="_blank" class="block"><img src="' + escHtml(p.image_url) + '" class="w-full max-h-72 object-contain rounded-xl bg-white border border-slate-700"></a>' +
+          '<div class="text-[11px] text-slate-400 mt-1.5 flex items-center justify-between"><span>Thẻ AI gửi ảnh chính: <code class="text-emerald-400 font-mono">[SEND_IMAGE: ' + escHtml(p.sku) + ']</code></span><a href="' + escHtml(p.image_url) + '" target="_blank" class="text-cyan-400 hover:underline">Mở ảnh gốc ↗</a></div>'
+        : '<div class="h-48 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500">Chưa có ảnh chính</div>';
+
+      const videoHtml = p.video_url
+        ? '<video src="' + escHtml(p.video_url) + '" controls preload="metadata" class="w-full max-h-72 rounded-xl bg-black border border-slate-700"></video>' +
+          '<div class="text-[11px] text-slate-400 mt-1.5 flex items-center justify-between"><span>Thẻ AI gửi video: <code class="text-amber-300 font-mono">[SEND_VIDEO: ' + escHtml(p.sku) + ']</code></span><a href="' + escHtml(p.video_url) + '" target="_blank" class="text-amber-300 hover:underline">Mở link video ↗</a></div>'
+        : '<div class="h-48 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500">Chưa tải video thực tế</div>';
+
+      const flowsHtml = (p.flow_variants && p.flow_variants.length > 0)
+        ? '<div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">' +
+            p.flow_variants.map(v =>
+              '<div class="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">' +
+                '<span class="font-semibold text-white">' + escHtml(v.label) + '</span>' +
+                '<span class="px-2 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-800/70 font-mono text-[11px]">KiotViet: ' + escHtml(v.kiotviet_sku || p.sku) + '</span>' +
+              '</div>'
+            ).join('') +
+          '</div>'
+        : '<p class="text-slate-500">Không có phân loại lưu lượng riêng</p>';
+
+      const bundlesHtml = (p.bundles && p.bundles.length > 0)
+        ? '<div class="grid grid-cols-1 gap-3">' +
+            p.bundles.map(b => {
+              const imgCol = b.image_url
+                ? '<a href="' + escHtml(b.image_url) + '" target="_blank" class="shrink-0 block"><img src="' + escHtml(b.image_url) + '" class="w-full md:w-44 h-28 object-contain rounded-lg bg-white border border-slate-700"></a>'
+                : '<div class="w-full md:w-44 h-28 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-500 shrink-0">Chưa có ảnh bộ</div>';
+              const tagInfo = b.image_url
+                ? '<div class="text-[11px] text-emerald-400 font-mono">Thẻ AI gửi ảnh bộ này: [SEND_IMAGE: ' + escHtml(p.sku + '_' + b.code) + ']</div>'
+                : '';
+              return '<div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col md:flex-row gap-3.5 items-start">' +
+                imgCol +
+                '<div class="flex-1 space-y-1">' +
+                  '<div class="flex flex-wrap items-center gap-2">' +
+                    '<span class="font-mono text-[11px] px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800">' + escHtml(b.code) + '</span>' +
+                    '<span class="font-bold text-sm text-white">' + escHtml(b.name) + '</span>' +
+                    '<span class="font-mono text-sm font-bold text-emerald-400">' + Number(b.price || 0).toLocaleString('vi-VN') + 'đ / bộ</span>' +
+                  '</div>' +
+                  '<p class="text-slate-300"><strong>Thành phần tư vấn khách:</strong> ' + escHtml(b.components || '-') + '</p>' +
+                  '<p class="text-amber-300 font-mono"><strong>Mã KiotViet cho Sale lên đơn:</strong> ' + escHtml(b.kiotviet_skus || '-') + '</p>' +
+                  tagInfo +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>'
+        : '<p class="text-slate-500">Không có bộ phụ kiện đi kèm</p>';
+
+      document.getElementById('detailModalBody').innerHTML =
+        '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
+          '<div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800"><h4 class="font-bold text-slate-200 mb-2"><i class="fa-regular fa-image text-cyan-400 mr-1.5"></i>Ảnh Chính Sản Phẩm</h4>' + mainImgHtml + '</div>' +
+          '<div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800"><h4 class="font-bold text-slate-200 mb-2"><i class="fa-solid fa-film text-amber-400 mr-1.5"></i>Video Thực Tế</h4>' + videoHtml + '</div>' +
+        '</div>' +
+        '<div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2">' +
+          '<h4 class="font-bold text-slate-200"><i class="fa-solid fa-gauge-high text-emerald-400 mr-1.5"></i>Các Mức Lưu Lượng & Mã KiotViet Nội Bộ (Ẩn mã với khách)</h4>' +
+          flowsHtml +
+        '</div>' +
+        '<div class="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2.5">' +
+          '<h4 class="font-bold text-slate-200"><i class="fa-solid fa-puzzle-piece text-cyan-400 mr-1.5"></i>Các Bộ / Combo Nối Ống Trọn Gói</h4>' +
+          bundlesHtml +
+        '</div>' +
+        '<div class="grid grid-cols-1 md:grid-cols-3 gap-3">' +
+          '<div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800"><div class="text-slate-400 font-semibold mb-1">5. Thông số kỹ thuật</div><div class="text-slate-200">' + escHtml(p.technical_specs || '-') + '</div></div>' +
+          '<div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800"><div class="text-emerald-400 font-semibold mb-1">6. Đặc điểm nổi bật</div><div class="text-slate-200">' + escHtml(p.highlights || '-') + '</div></div>' +
+          '<div class="p-3.5 rounded-xl bg-slate-950 border border-slate-800"><div class="text-cyan-400 font-semibold mb-1">7. Cây trồng & Ứng dụng phù hợp</div><div class="text-slate-200">' + escHtml(p.suitable_for || '-') + '</div></div>' +
+        '</div>';
+
+      document.getElementById('productDetailModal').classList.remove('hidden');
     }
 
     function resetProductForm() {
@@ -664,6 +831,7 @@ export function renderAdminDashboard(): string {
       document.getElementById('prodSuitableInput').value = '';
       document.getElementById('prodImageInput').value = '';
       document.getElementById('prodVideoInput').value = '';
+      refreshMainMediaPreviews();
       document.getElementById('flowRowsContainer').innerHTML = '';
       document.getElementById('bundleRowsContainer').innerHTML = '';
     }
