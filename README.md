@@ -19,7 +19,7 @@ flowchart LR
 
 ### Luồng hoạt động chính
 1. **Nhận tin & Gom tin thông minh (Adaptive Rolling Debounce):** Khi khách nhắn nhiều câu liên tiếp, Redis + BullMQ tự động gom lại thành 1 ngữ cảnh hoàn chỉnh trước khi gọi AI (có cơ chế Interrupt Guard nếu khách nhắn bồi giữa chừng).
-2. **Tư vấn trực tiếp bằng Google Gemini API:** Đọc cả tin nhắn chữ lẫn hình ảnh khách gửi (Vision), nhớ 40 lượt hội thoại gần nhất trong Redis, tách bong bóng chat tự nhiên (`|||`) và tự động gửi kèm thẻ ảnh sản phẩm (`[SEND_IMAGE: SKU]`).
+2. **Tư vấn trực tiếp bằng Google Gemini API (Kiến trúc 3 tầng):** Đọc chữ + hình ảnh (Vision), nhớ 40 lượt hội thoại, tự động ghép **Luật giao tiếp chung + Đúng sản phẩm riêng của từng Fanpage**, tách bong bóng chat tự nhiên (`|||`) và tự động gửi kèm thẻ ảnh (`[SEND_IMAGE: SKU]`) + video thực tế (`[SEND_VIDEO: SKU]`).
 3. **Bắt SĐT & Bàn giao Sale qua Telegram:** Khi phát hiện SĐT (9–11 chữ số hoặc AI nhận diện từ chữ/ảnh), hệ thống tự khóa AI (`ai_enabled = false`), tóm tắt nhu cầu và bắn thẻ chốt đơn vào nhóm Telegram kèm nút **`✅ Đã chốt sale (Bật lại AI)`**.
 4. **Quản trị trực tiếp qua Web (`/admin`):** Chỉnh sửa System Prompt, tốc độ debounce, bật/tắt AI hoặc xóa trí nhớ từng khách ngay trên trình duyệt mà không cần restart server.
 
@@ -39,6 +39,7 @@ src/
 │   └── text.ts          # Regex bắt SĐT, tách bong bóng ||| & thẻ [SEND_IMAGE]
 └── services/
     ├── gemini.ts        # Gọi trực tiếp Google Gemini API + Redis Memory + Vision
+    ├── catalog.ts       # Quản lý Kho Sản phẩm (Ảnh/Video), đa Fanpage & ghép Prompt động
     ├── botcake.ts       # Gửi text/ảnh/video qua Botcake Public API v2
     ├── messenger.ts     # Bộ định tuyến kênh gửi tin (Botcake / Pancake / Meta)
     ├── telegram.ts      # Gửi thẻ đơn hàng & Long Polling nút bấm Telegram

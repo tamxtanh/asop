@@ -1,8 +1,10 @@
 import { config } from '../config';
+import { getProductBySku } from './catalog';
 import {
   getBotcakePageToken,
   sendBotcakeImageBySku,
   sendBotcakeText,
+  sendBotcakeVideoBySku,
 } from './botcake';
 import { sendPancakeImageBySku, sendPancakeText } from './pancake';
 
@@ -28,4 +30,16 @@ export async function sendImageBySku(pageId: string, psid: string, sku: string) 
     return;
   }
   await sendPancakeImageBySku(pageId, psid, sku);
+}
+
+export async function sendVideoBySku(pageId: string, psid: string, sku: string) {
+  const botcakeToken = await getBotcakePageToken(pageId);
+  if (botcakeToken) {
+    await sendBotcakeVideoBySku(pageId, psid, sku);
+    return;
+  }
+  const product = await getProductBySku(sku);
+  if (product?.video_url) {
+    await sendPancakeText(pageId, psid, product.video_url);
+  }
 }

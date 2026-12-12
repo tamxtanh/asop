@@ -1,6 +1,6 @@
 import { config } from '../config';
 import { redis } from '../clients';
-import { getSystemPrompt } from '../runtimeConfig';
+import { buildPageSystemPrompt } from './catalog';
 
 interface StoredTurn {
   role: 'user' | 'model';
@@ -157,22 +157,11 @@ export async function callGeminiChat(params: {
   customerName?: string;
   gender?: string;
 }): Promise<{ answer: string; userTurnText: string }> {
-  const basePrompt = await getSystemPrompt();
-  const xungho = params.gender?.toUpperCase().includes('FEMALE')
-    ? 'chị'
-    : params.gender?.toUpperCase().includes('MALE')
-    ? 'anh'
-    : 'anh/chị';
-
-  const systemInstructionText = [
-    basePrompt,
-    '',
-    '# NGỮ CẢNH KHÁCH HÀNG HIỆN TẠI',
-    `- Cách gọi khách: "${xungho}" (luôn xưng là "em", không xưng tên riêng).`,
-    params.customerName ? `- Tên Facebook khách: ${params.customerName}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const systemInstructionText = await buildPageSystemPrompt({
+    pageId: params.pageId,
+    customerName: params.customerName,
+    gender: params.gender,
+  });
 
   const history = await getGeminiHistory(params.pageId, params.psid);
   const userTurnText =

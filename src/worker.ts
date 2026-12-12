@@ -14,7 +14,7 @@ import {
   callGeminiChat,
   summarizeGeminiLead,
 } from './services/gemini';
-import { sendImageBySku, sendTextMessage } from './services/messenger';
+import { sendImageBySku, sendTextMessage, sendVideoBySku } from './services/messenger';
 import { notifySalesPhoneLead } from './services/telegram';
 import {
   extractAiHandoverPhone,
@@ -213,7 +213,7 @@ export function startDebounceWorker() {
         await appendGeminiHistory(pageId, psid, geminiUserTurnText, cleanText);
       }
 
-      // 8. Gửi lần lượt từng bong bóng chữ / hình ảnh với độ trễ tự nhiên
+      // 8. Gửi lần lượt từng bong bóng chữ / hình ảnh / video với độ trễ tự nhiên
       for (let i = 0; i < bubbles.length; i++) {
         if (i > 0) {
           const prev = bubbles[i - 1];
@@ -223,6 +223,8 @@ export function startDebounceWorker() {
                   Math.max(prev.content.length * runtimeCfg.charDelayMs, runtimeCfg.minBubbleDelayMs),
                   runtimeCfg.maxBubbleDelayMs
                 )
+              : prev.type === 'video'
+              ? 1600
               : 1000;
           await sleep(delayMs);
         }
@@ -230,8 +232,10 @@ export function startDebounceWorker() {
         const item = bubbles[i];
         if (item.type === 'text') {
           await sendTextMessage(pageId, psid, item.content);
-        } else {
+        } else if (item.type === 'image') {
           await sendImageBySku(pageId, psid, item.sku);
+        } else {
+          await sendVideoBySku(pageId, psid, item.sku);
         }
       }
 

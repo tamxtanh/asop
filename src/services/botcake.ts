@@ -1,5 +1,6 @@
 import { config } from '../config';
-import { redis, supabase } from '../clients';
+import { redis } from '../clients';
+import { getPageConfig, getProductBySku } from './catalog';
 import { markAiSent } from './pancake';
 
 export type BotcakeMessageBlock =
@@ -23,28 +24,18 @@ export async function getBotcakePageToken(pageId: string): Promise<string | null
   const cached = await redis.get(cacheKey);
   if (cached) return cached;
 
-  // 1. Ưu tiên map nhiều Page trong biến môi trường BOTCAKE_PAGE_TOKENS
+  // 1. Ưu tiên token riêng từng Page đã cấu hình trên /admin (Supabase / Redis)
+  const pageCfg = await getPageConfig(pageId);
+  if (pageCfg?.botcake_page_token) {
+    await redis.set(cacheKey, pageCfg.botcake_page_token, 'EX', 3600);
+    return pageCfg.botcake_page_token;
+  }
+
+  // 2. Kiểm tra map nhiều Page trong biến môi trường BOTCAKE_PAGE_TOKENS
   const tokenMap = parseBotcakeTokenMap();
   if (tokenMap[pageId]) {
     await redis.set(cacheKey, tokenMap[pageId], 'EX', 3600);
     return tokenMap[pageId];
-  }
-
-  // 2. Kiểm tra cột botcake_page_token trong bảng pages trên Supabase (nếu đã thêm)
-  try {
-    const { data: pageRow } = await supabase
-      .from('pages')
-      .select('*')
-      .eq('page_id', pageId)
-      .maybeSingle();
-
-    const dbToken = (pageRow as Record<string, any> | null)?.botcake_page_token;
-    if (typeof dbToken === 'string' && dbToken.trim()) {
-      await redis.set(cacheKey, dbToken.trim(), 'EX', 3600);
-      return dbToken.trim();
-    }
-  } catch {
-    // Bỏ qua nếu bảng pages chưa có cột botcake_page_token
   }
 
   // 3. Fallback sang biến BOTCAKE_PAGE_TOKEN mặc định
@@ -98,20 +89,23 @@ export async function sendBotcakeText(pageId: string, psid: string, message: str
 }
 
 export async function sendBotcakeImageBySku(pageId: string, psid: string, sku: string) {
-  const { data: product } = await supabase
-    .from('products')
-    .select('image_url, name')
-    .eq('sku', sku)
-    .maybeSingle();
-
+  const product = await getProductBySku(sku);
   if (!product?.image_url) return;
 
   await redis.set(`ai_sending_media:${pageId}:${psid}`, '1', 'EX', 30);
   await sendBotcakeContent(pageId, psid, [{ type: 'image', url: product.image_url }]);
 }
 
-export async function sendBotcakeVideoByUrl(pageId: string, psid: string, videoUrl: string) {
-  if (!videoUrl) return;
-  await redis.set(`ai_sending_media:${pageId}:${psid}`, '1', 'EX', 30);
-  await sendBotcakeContent(pageId, psid, [{ type: 'video', url: videoUrl }]);
+export async function sendBotcakeVideoBySku(pageId: string, psid: string, sku: string) {
+  const product = await getProductBySku(sku);
+  if (!product?.video_url) return;
+
+  await redis.set(`ai_sending_media:${pageId}:${psid}`, '1', 'EX', 45);
+  try {
+    await sendBotcakeContent(pageId, psid, [{ type: 'video', url: product.video_url }]);
+  } catch (err) {
+    // Nếu video > 25MB hoặc link là YouTube/Drive không nhúng trực tiếp được -> gửi link dự phòng cho khách vẫn xem được
+    console.error(`[Botcake Video Fallback to Link] sku=${sku}`, err);
+    await sendBotcakeText(pageId, psid, product.video_url);
+  }
 }

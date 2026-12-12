@@ -10,6 +10,15 @@ import {
 } from './runtimeConfig';
 import { renderAdminDashboard } from './adminHtml';
 import { clearGeminiHistory } from './services/gemini';
+import {
+  buildPageSystemPrompt,
+  deletePage,
+  deleteProduct,
+  listPages,
+  listProducts,
+  upsertPage,
+  upsertProduct,
+} from './services/catalog';
 import { getActiveTransport } from './services/messenger';
 import { isAiSentMessage } from './services/pancake';
 import { startTelegramPolling } from './services/telegram';
@@ -209,6 +218,75 @@ app.post('/api/conversations/toggle-ai', async (req, reply) => {
     .eq('psid', psid);
 
   return { ok: true, pageId, psid, ai_enabled: Boolean(enable) };
+});
+
+// === API QUẢN LÝ KHO SẢN PHẨM (ẢNH & VIDEO) ===
+app.get('/api/products', async () => {
+  return await listProducts();
+});
+
+app.post('/api/products', async (req, reply) => {
+  try {
+    const product = await upsertProduct((req.body as any) || {});
+    return { ok: true, product };
+  } catch (err: any) {
+    return reply.code(400).send({ ok: false, error: err?.message || 'save_product_failed' });
+  }
+});
+
+app.delete('/api/products/:sku', async (req) => {
+  const { sku } = req.params as { sku: string };
+  await deleteProduct(sku);
+  return { ok: true, sku };
+});
+
+// === API QUẢN LÝ ĐA FANPAGE (10+ PAGE) ===
+app.get('/api/pages', async () => {
+  const pages = await listPages();
+  return pages.map((p) => ({
+    page_id: p.page_id,
+    page_name: p.page_name,
+    product_skus: p.product_skus,
+    extra_note: p.extra_note,
+    has_botcake_token: Boolean(p.botcake_page_token),
+    token_preview: p.botcake_page_token
+      ? `${p.botcake_page_token.slice(0, 10)}...${p.botcake_page_token.slice(-6)}`
+      : '',
+  }));
+});
+
+app.post('/api/pages', async (req, reply) => {
+  try {
+    const page = await upsertPage((req.body as any) || {});
+    return {
+      ok: true,
+      page: {
+        page_id: page.page_id,
+        page_name: page.page_name,
+        product_skus: page.product_skus,
+        extra_note: page.extra_note,
+        has_botcake_token: Boolean(page.botcake_page_token),
+      },
+    };
+  } catch (err: any) {
+    return reply.code(400).send({ ok: false, error: err?.message || 'save_page_failed' });
+  }
+});
+
+app.delete('/api/pages/:pageId', async (req) => {
+  const { pageId } = req.params as { pageId: string };
+  await deletePage(pageId);
+  return { ok: true, pageId };
+});
+
+app.get('/api/pages/:pageId/prompt-preview', async (req) => {
+  const { pageId } = req.params as { pageId: string };
+  const prompt = await buildPageSystemPrompt({
+    pageId,
+    customerName: 'Khách Mẫu',
+    gender: 'MALE',
+  });
+  return { ok: true, pageId, prompt };
 });
 
 app.post('/webhook/pancake', async (req, reply) => {

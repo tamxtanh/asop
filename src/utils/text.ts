@@ -39,7 +39,15 @@ export function isLikelyIncomplete(texts: string[], imageUrls: string[]): boolea
 
 export type BubbleItem =
   | { type: 'text'; content: string }
-  | { type: 'image'; sku: string };
+  | { type: 'image'; sku: string }
+  | { type: 'video'; sku: string };
+
+function cleanNaturalText(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;
+  // Loại bỏ dấu chấm, chấm hỏi, chấm than dư ở cuối câu cho tự nhiên, giữ nguyên số tiền/thông số bên trong
+  return trimmed.replace(/\s*[.?!]+$/g, '').trim();
+}
 
 export function parseBubbles(rawAnswer: string): BubbleItem[] {
   const parts = rawAnswer
@@ -48,20 +56,28 @@ export function parseBubbles(rawAnswer: string): BubbleItem[] {
     .filter(Boolean);
 
   const items: BubbleItem[] = [];
+  const mediaTagRegex = /\[(SEND_IMAGE|SEND_VIDEO):\s*([A-Z0-9_-]+)\]/gi;
+
   for (const part of parts) {
-    const imgMatch = part.match(/^\[SEND_IMAGE:\s*([A-Z0-9_-]+)\]$/i);
-    if (imgMatch) {
-      items.push({ type: 'image', sku: imgMatch[1].toUpperCase() });
+    const mediaMatches = Array.from(part.matchAll(mediaTagRegex));
+    if (mediaMatches.length === 0) {
+      const cleaned = cleanNaturalText(part);
+      if (cleaned) items.push({ type: 'text', content: cleaned });
       continue;
     }
-    // Trường hợp LLM lỡ để lẫn thẻ ảnh chung dòng với chữ
-    const inlineImg = part.match(/\[SEND_IMAGE:\s*([A-Z0-9_-]+)\]/i);
-    if (inlineImg) {
-      const textOnly = part.replace(/\[SEND_IMAGE:[^\]]*\]/gi, '').trim();
-      if (textOnly) items.push({ type: 'text', content: textOnly });
-      items.push({ type: 'image', sku: inlineImg[1].toUpperCase() });
-    } else {
-      items.push({ type: 'text', content: part });
+
+    // Nếu LLM lỡ để lẫn chữ và thẻ ảnh/video trong cùng 1 đoạn -> tách chữ ra trước rồi gửi media theo đúng thứ tự
+    const textOnly = cleanNaturalText(part.replace(mediaTagRegex, ''));
+    if (textOnly) items.push({ type: 'text', content: textOnly });
+
+    for (const m of mediaMatches) {
+      const kind = m[1].toUpperCase();
+      const sku = m[2].toUpperCase();
+      if (kind === 'SEND_VIDEO') {
+        items.push({ type: 'video', sku });
+      } else {
+        items.push({ type: 'image', sku });
+      }
     }
   }
   return items;
