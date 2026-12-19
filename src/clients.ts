@@ -17,6 +17,7 @@ export interface DebounceJobData {
   customerName?: string;
   gender?: string;
   extended?: boolean;
+  expectedVer?: number;
 }
 
 export const DEBOUNCE_QUEUE_NAME = 'adaptive-debounce';

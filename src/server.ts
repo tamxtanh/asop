@@ -27,6 +27,7 @@ import { BufferedMessage, startDebounceWorker } from './worker';
 const app = Fastify({ logger: true, bodyLimit: 30 * 1024 * 1024 });
 
 import fs from 'fs';
+import crypto from 'crypto';
 
 app.addHook('onRequest', async (req, reply) => {
   const line = `[${new Date().toISOString()}] ${req.method} ${req.url} - Headers: ${JSON.stringify(req.headers)}\n`;
@@ -391,16 +392,21 @@ app.post('/webhook/pancake', async (req, reply) => {
         updated_at: new Date().toISOString(),
       });
 
-      // Xóa buffer và hủy job debounce đang chờ (nếu có)
+      // Xóa buffer, tăng ver để phanh ngay luồng AI đang gửi dở (nếu có) và hủy job debounce đang chờ
       await redis.del(`${baseKey}:buf`, `${baseKey}:first_ts`);
+      await redis.incr(`${baseKey}:ver`);
       const oldJobId = await redis.get(lastJobKey);
       if (oldJobId) {
-        const pendingJob = await debounceQueue.getJob(oldJobId);
-        if (pendingJob) {
-          const state = await pendingJob.getState();
-          if (state === 'delayed' || state === 'waiting') {
-            await pendingJob.remove();
+        try {
+          const pendingJob = await debounceQueue.getJob(oldJobId);
+          if (pendingJob) {
+            const state = await pendingJob.getState();
+            if (state === 'delayed' || state === 'waiting') {
+              await pendingJob.remove();
+            }
           }
+        } catch {
+          // Job có thể vừa chuyển sang active, worker sẽ tự dừng nhờ ver đã tăng
         }
       }
       app.log.info(`Sale took over manually -> Disabled AI for ${pageId}_${psid}`);
@@ -411,6 +417,19 @@ app.post('/webhook/pancake', async (req, reply) => {
   // Bỏ qua nếu tin khách gửi không có cả chữ lẫn ảnh (VD: reaction, sticker rỗng)
   if (!rawText && imageUrls.length === 0) {
     return reply.code(200).send({ ignored: 'empty_content' });
+  }
+
+  // Chống trùng ngắn hạn (2 giây) cho Botcake External Request khi payload không có message_id
+  if (!parsed.messageId) {
+    const fingerprint = crypto
+      .createHash('sha256')
+      .update(`${pageId}|${psid}|${rawText}|${imageUrls.join(',')}`)
+      .digest('hex')
+      .slice(0, 24);
+    const dedupPayload = await redis.set(`dedup:payload:${fingerprint}`, '1', 'EX', 2, 'NX');
+    if (!dedupPayload) {
+      return reply.code(200).send({ ignored: 'duplicate_payload' });
+    }
   }
 
   // 3. Kiểm tra nhanh nếu khách này đã bị tắt AI -> bỏ qua luôn, không đẩy vào Redis
@@ -426,26 +445,36 @@ app.post('/webhook/pancake', async (req, reply) => {
   }
 
   // 4. Đẩy tin (Text + Ảnh) vào Redis Buffer & tăng Version
-  const item: BufferedMessage = { text: rawText, images: imageUrls, ts: Date.now() };
-  await redis.rpush(`${baseKey}:buf`, JSON.stringify(item));
-  await redis.set(`${baseKey}:first_ts`, String(Date.now()), 'EX', 120, 'NX');
+  const now = Date.now();
+  const item: BufferedMessage = { text: rawText, images: imageUrls, ts: now };
+  const bufLen = await redis.rpush(`${baseKey}:buf`, JSON.stringify(item));
+  if (bufLen === 1) {
+    // Mở đầu cụm tin nhắn mới -> luôn đặt lại mốc first_ts mới để tránh first_ts cũ làm delay = 0ms
+    await redis.set(`${baseKey}:first_ts`, String(now), 'EX', 120);
+  } else {
+    await redis.set(`${baseKey}:first_ts`, String(now), 'EX', 120, 'NX');
+  }
   const version = await redis.incr(`${baseKey}:ver`);
 
   // 5. TRUE ROLLING DEBOUNCE: Hủy job cũ (nếu đang đợi) và đặt lại đồng hồ mới
   const oldJobId = await redis.get(lastJobKey);
   if (oldJobId) {
-    const existingJob = await debounceQueue.getJob(oldJobId);
-    if (existingJob) {
-      const state = await existingJob.getState();
-      if (state === 'delayed' || state === 'waiting') {
-        await existingJob.remove();
+    try {
+      const existingJob = await debounceQueue.getJob(oldJobId);
+      if (existingJob) {
+        const state = await existingJob.getState();
+        if (state === 'delayed' || state === 'waiting') {
+          await existingJob.remove();
+        }
       }
+    } catch {
+      // Nếu job cũ vừa chuyển sang active đúng lúc remove() thì bỏ qua, worker sẽ kiểm tra expectedVer và lock
     }
   }
 
   // Tính thời gian chờ còn lại theo runtime config (có thể chỉnh qua Dashboard /admin)
   const runtimeCfg = await getRuntimeConfig();
-  const firstTs = Number((await redis.get(`${baseKey}:first_ts`)) || Date.now());
+  const firstTs = Number((await redis.get(`${baseKey}:first_ts`)) || now);
   const remainingMax = Math.max(0, runtimeCfg.debounceMaxWaitMs - (Date.now() - firstTs));
   const delay = Math.min(runtimeCfg.debounceBaseMs, remainingMax);
 
@@ -454,7 +483,7 @@ app.post('/webhook/pancake', async (req, reply) => {
 
   await debounceQueue.add(
     'flush',
-    { pageId, psid, customerName, gender, extended: false },
+    { pageId, psid, customerName, gender, extended: false, expectedVer: version },
     { jobId: newJobId, delay }
   );
 
