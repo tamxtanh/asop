@@ -31,6 +31,53 @@ function historyKey(pageId: string, psid: string) {
   return `gemini:history:${pageId}:${psid}`;
 }
 
+function sentMediaKey(pageId: string, psid: string) {
+  return `gemini:sent_media:${pageId}:${psid}`;
+}
+
+export function extractMediaCodesFromTurns(turns: Array<{ role: string; text: string }>): string[] {
+  const codes = new Set<string>();
+  const rx = /\[(SEND_IMAGE|SEND_VIDEO):\s*([A-Z0-9_-]+)\]/gi;
+  for (const turn of turns) {
+    if (turn.role !== 'model' || !turn.text) continue;
+    for (const m of turn.text.matchAll(rx)) {
+      const kind = m[1].toUpperCase() === 'SEND_VIDEO' ? 'VIDEO' : 'IMAGE';
+      codes.add(`${kind}:${m[2].toUpperCase()}`);
+    }
+  }
+  return Array.from(codes);
+}
+
+export async function getSentMediaCodes(
+  pageId: string,
+  psid: string,
+  preloadedHistory?: StoredTurn[]
+): Promise<string[]> {
+  const codes = new Set<string>();
+  try {
+    const stored = await redis.smembers(sentMediaKey(pageId, psid));
+    for (const item of stored) {
+      if (item) codes.add(item.trim().toUpperCase());
+    }
+  } catch {
+    // ignore redis read errors
+  }
+
+  const history = preloadedHistory ?? (await getGeminiHistory(pageId, psid));
+  for (const code of extractMediaCodesFromTurns(history)) {
+    codes.add(code);
+  }
+  return Array.from(codes);
+}
+
+export async function markMediaCodeSent(pageId: string, psid: string, code: string) {
+  const norm = code.trim().toUpperCase();
+  if (!norm) return;
+  const key = sentMediaKey(pageId, psid);
+  await redis.sadd(key, norm);
+  await redis.expire(key, HISTORY_TTL_SECONDS);
+}
+
 export async function getGeminiHistory(pageId: string, psid: string): Promise<StoredTurn[]> {
   try {
     const raw = await redis.lrange(historyKey(pageId, psid), -HISTORY_LIMIT, -1);
@@ -71,7 +118,7 @@ export async function appendGeminiHistory(
 }
 
 export async function clearGeminiHistory(pageId: string, psid: string) {
-  await redis.del(historyKey(pageId, psid));
+  await redis.del(historyKey(pageId, psid), sentMediaKey(pageId, psid));
 }
 
 async function fetchImageAsInlinePart(url: string): Promise<GeminiPart | null> {
@@ -159,14 +206,19 @@ export async function callGeminiChat(params: {
   imageUrls?: string[];
   customerName?: string;
   gender?: string;
+  explicitMediaRequest?: boolean;
 }): Promise<{ answer: string; userTurnText: string }> {
+  const history = await getGeminiHistory(params.pageId, params.psid);
+  const sentMediaCodes = await getSentMediaCodes(params.pageId, params.psid, history);
+
   const systemInstructionText = await buildPageSystemPrompt({
     pageId: params.pageId,
     customerName: params.customerName,
     gender: params.gender,
+    sentMediaCodes,
+    explicitMediaRequest: params.explicitMediaRequest,
   });
 
-  const history = await getGeminiHistory(params.pageId, params.psid);
   const userTurnText =
     params.query?.trim() || 'Khách hàng vừa gửi hình ảnh, hãy xem ảnh và tư vấn ngắn gọn phù hợp.';
 
@@ -181,8 +233,8 @@ export async function callGeminiChat(params: {
 
   const contents = buildNormalizedContents(history, currentParts);
   const generationConfig: Record<string, unknown> = {
-    temperature: 0.4,
-    maxOutputTokens: 1500,
+    temperature: 0.25,
+    maxOutputTokens: 800,
   };
 
   // Tắt thinking trên Gemini 2.5 Flash để tốc độ phản hồi Messenger siêu nhanh (~1 giây)

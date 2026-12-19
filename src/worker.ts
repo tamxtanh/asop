@@ -12,13 +12,18 @@ import { callDifyChat } from './services/dify';
 import {
   appendGeminiHistory,
   callGeminiChat,
+  getSentMediaCodes,
+  markMediaCodeSent,
   summarizeGeminiLead,
 } from './services/gemini';
 import { sendImageBySku, sendTextMessage, sendVideoBySku } from './services/messenger';
 import { notifySalesPhoneLead } from './services/telegram';
 import {
+  BubbleItem,
   extractAiHandoverPhone,
   extractPhoneNumber,
+  formatBubblesForHistory,
+  isExplicitMediaRequest,
   isLikelyIncomplete,
   parseBubbles,
 } from './utils/text';
@@ -75,7 +80,7 @@ export function startDebounceWorker() {
         await redis.set(`${baseKey}:last_job_id`, extJobId, 'EX', 120);
         await debounceQueue.add(
           'flush',
-          { pageId, psid, customerName, extended: true },
+          { pageId, psid, customerName, gender, extended: true },
           { jobId: extJobId, delay: runtimeCfg.debounceExtendMs }
         );
         return;
@@ -141,6 +146,8 @@ export function startDebounceWorker() {
       let geminiUserTurnText = '';
       const useGeminiDirect = Boolean(config.geminiApiKey);
 
+      const explicitMediaRequest = isExplicitMediaRequest(combinedText);
+
       if (useGeminiDirect) {
         const geminiRes = await callGeminiChat({
           pageId,
@@ -149,6 +156,7 @@ export function startDebounceWorker() {
           imageUrls: images,
           customerName: customerName || conv?.customer_name,
           gender,
+          explicitMediaRequest,
         });
         aiAnswer = geminiRes.answer;
         geminiUserTurnText = geminiRes.userTurnText;
@@ -206,11 +214,44 @@ export function startDebounceWorker() {
 
       // 7. Kiểm tra SĐT Lớp 2 (khách viết bằng chữ hoặc gửi ảnh QR -> AI gắn thẻ ẩn)
       const { phone: aiPhone, cleanText } = extractAiHandoverPhone(aiAnswer);
-      const bubbles = parseBubbles(cleanText);
+      const rawBubbles = parseBubbles(cleanText);
 
-      // Lưu trí nhớ hội thoại vào Redis sau khi chắc chắn không bị ngắt ngang
+      // Chốt chặn cứng chống gửi lặp ảnh/video:
+      // - Mã ảnh/video nào đã gửi trước đó thì TUYỆT ĐỐI không gửi lại (trừ khi khách chủ động yêu cầu xem ảnh/video).
+      // - Nếu khách không chủ động yêu cầu, tối đa chỉ cho phép 1 media duy nhất trong 1 lượt phản hồi.
+      // - Dù khách có chủ động yêu cầu, không gửi trùng 2 lần cùng 1 mã trong cùng 1 lượt.
+      const alreadySentSet = new Set(await getSentMediaCodes(pageId, psid));
+      const sentInThisTurn = new Set<string>();
+      const bubbles: BubbleItem[] = [];
+      let mediaCountInTurn = 0;
+
+      for (const item of rawBubbles) {
+        if (item.type === 'text') {
+          bubbles.push(item);
+          continue;
+        }
+        const mediaCode = `${item.type.toUpperCase()}:${item.sku}`;
+        if (sentInThisTurn.has(mediaCode)) {
+          continue;
+        }
+        if (!explicitMediaRequest) {
+          if (alreadySentSet.has(mediaCode)) {
+            continue;
+          }
+          if (mediaCountInTurn >= 1) {
+            continue;
+          }
+        }
+        sentInThisTurn.add(mediaCode);
+        alreadySentSet.add(mediaCode);
+        mediaCountInTurn++;
+        bubbles.push(item);
+      }
+
+      // Lưu trí nhớ hội thoại vào Redis (chỉ lưu đúng các bong bóng thực tế được phép gửi để AI không học thói quen lặp thẻ ảnh)
       if (useGeminiDirect) {
-        await appendGeminiHistory(pageId, psid, geminiUserTurnText, cleanText);
+        const historyAnswer = formatBubblesForHistory(bubbles) || cleanText;
+        await appendGeminiHistory(pageId, psid, geminiUserTurnText, historyAnswer);
       }
 
       // 8. Gửi lần lượt từng bong bóng chữ / hình ảnh / video với độ trễ tự nhiên
@@ -234,8 +275,10 @@ export function startDebounceWorker() {
           await sendTextMessage(pageId, psid, item.content);
         } else if (item.type === 'image') {
           await sendImageBySku(pageId, psid, item.sku);
+          await markMediaCodeSent(pageId, psid, `IMAGE:${item.sku}`);
         } else {
           await sendVideoBySku(pageId, psid, item.sku);
+          await markMediaCodeSent(pageId, psid, `VIDEO:${item.sku}`);
         }
       }
 

@@ -42,6 +42,36 @@ export type BubbleItem =
   | { type: 'image'; sku: string }
   | { type: 'video'; sku: string };
 
+// Nhận diện khi khách CHỦ ĐỘNG yêu cầu xem ảnh / hình / mẫu / video.
+// Lưu ý: Tuyệt đối KHÔNG bắt chữ "anh" không dấu (đại từ xưng hô) và loại trừ "địa hình", "tình hình", "mô hình", "ảnh hưởng".
+const EXPLICIT_MEDIA_PATTERNS: RegExp[] = [
+  /(?<![\p{L}\p{N}])ảnh(?!\s*hưởng)(?![\p{L}\p{N}])/iu,
+  /(?<!(?:địa|dia|tình|tinh|mô|mo|màn|man|đội|doi)\s)(?<![\p{L}\p{N}])(?:hình|hinh)(?![\p{L}\p{N}])/iu,
+  /(?<![\p{L}\p{N}])(?:video|clip)(?![\p{L}\p{N}])/iu,
+  /quay\s+(?:thử|thu|thực\s*tế|thuc\s*te)/iu,
+  /(?:xem|coi)\s+(?:thử\s+|thu\s+|lại\s+|lai\s+)?(?:mẫu|mau|béc|bec|bộ|bo|hàng|hang|ảnh|hình|hinh|video|clip|thực\s*tế|thuc\s*te|tia\s*nước|tia\s*nuoc)(?![\p{L}\p{N}])/iu,
+  /cho\s+(?:anh|chị|chi|em|mình|minh|tôi|toi)\s+(?:xem|coi)(?:\s+(?:với|voi|nha|nhé|nhe|thử|thu|lại|lai|chút|chut|tí|ti))?(?:$|[^\p{L}\p{N}])/iu,
+  /(?:gửi|gui|chụp|chup)\s+(?:cho\s+(?:anh|chị|chi|em|mình|minh|tôi|toi)\s+)?(?:xem\s+|coi\s+)?(?:lại\s+|lai\s+|thêm\s+|them\s+)?(?:ảnh|hình|hinh|mẫu|mau|video|clip)(?![\p{L}\p{N}])/iu,
+  /nhìn\s+(?:như\s+)?(?:thế\s*nào|the\s*nao|sao|ra\s*sao)/iu,
+];
+
+export function isExplicitMediaRequest(text: string): boolean {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) return false;
+  return EXPLICIT_MEDIA_PATTERNS.some((rx) => rx.test(normalized));
+}
+
+export function formatBubblesForHistory(bubbles: BubbleItem[]): string {
+  return bubbles
+    .map((b) => {
+      if (b.type === 'text') return b.content;
+      if (b.type === 'image') return `[SEND_IMAGE: ${b.sku}]`;
+      return `[SEND_VIDEO: ${b.sku}]`;
+    })
+    .filter(Boolean)
+    .join(' ||| ');
+}
+
 function cleanNaturalText(text: string): string {
   const trimmed = text.trim();
   if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;

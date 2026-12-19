@@ -549,6 +549,8 @@ export async function buildPageSystemPrompt(params: {
   pageId: string;
   customerName?: string;
   gender?: string;
+  sentMediaCodes?: string[];
+  explicitMediaRequest?: boolean;
 }): Promise<string> {
   const [globalPrompt, pageCfg, allProducts] = await Promise.all([
     getSystemPrompt(),
@@ -576,7 +578,7 @@ export async function buildPageSystemPrompt(params: {
     globalPrompt.trim(),
     '',
     `# DANH MỤC SẢN PHẨM ĐANG BÁN TẠI PAGE ${pageCfg?.page_name || params.pageId}`,
-    '(Chỉ trích đúng ý khách đang hỏi, KHÔNG xả hết thông số một lần, TUYỆT ĐỐI KHÔNG đọc mã SP... ra chữ cho khách)',
+    '(Chỉ lấy đúng ý khách hỏi để đáp gọn 1 câu, KHÔNG xả thông số chưa hỏi, TUYỆT ĐỐI KHÔNG đọc mã SP... ra chữ cho khách)',
     productBlocks.length > 0
       ? productBlocks.join('\n\n')
       : '(Chưa cấu hình sản phẩm trong kho)',
@@ -586,11 +588,26 @@ export async function buildPageSystemPrompt(params: {
     sections.push('', `# GHI CHÚ RIÊNG CHO PAGE NÀY`, pageCfg.extra_note);
   }
 
+  const sentList = params.sentMediaCodes || [];
+  let mediaContextLine = '';
+  if (params.explicitMediaRequest) {
+    mediaContextLine =
+      '- Trạng thái media lượt này: Khách ĐANG chủ động yêu cầu xem ảnh/video -> gắn đúng thẻ [SEND_IMAGE: ...] và/hoặc [SEND_VIDEO: ...] khớp với thứ khách hỏi (khách xin ảnh thì gắn ảnh, xin video thì gắn video, xin cả hai thì gắn cả hai, mỗi loại tối đa 1 thẻ đúng mã)';
+  } else if (sentList.length > 0) {
+    mediaContextLine = `- Ảnh/video ĐÃ GỬI cho khách này trước đó: ${sentList.join(
+      ', '
+    )} -> Khách KHÔNG xin xem lại ảnh ở tin này, TUYỆT ĐỐI KHÔNG chèn lại các mã đã gửi trên và KHÔNG tự gửi thêm ảnh nếu khách chỉ hỏi chữ/giá/ship`;
+  } else {
+    mediaContextLine =
+      '- Trạng thái media: Chưa gửi ảnh nào. Chỉ gửi tối đa 1 ảnh nếu thật sự cần minh họa mẫu béc/bộ nối mà khách đang hỏi trực tiếp; nếu khách chỉ chào hoặc hỏi giá/ship/độ bền đơn thuần thì KHÔNG gửi ảnh';
+  }
+
   sections.push(
     '',
     '# NGỮ CẢNH KHÁCH HÀNG HIỆN TẠI',
     `- Cách gọi khách: "${xungho}" (luôn xưng là "em", không xưng tên riêng)`,
-    params.customerName ? `- Tên Facebook khách: ${params.customerName}` : ''
+    params.customerName ? `- Tên Facebook khách: ${params.customerName}` : '',
+    mediaContextLine
   );
 
   return sections.filter((s) => s !== undefined && s !== '').join('\n');
